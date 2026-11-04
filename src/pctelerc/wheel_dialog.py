@@ -96,6 +96,11 @@ class WheelDialog(QDialog):
         self.device.activated.connect(lambda: self.wheel.select(self.device.currentData()))
         self.pedal_mode.activated.connect(lambda: self._refresh())
         self.calibrate.clicked.connect(self._calibrate)
+        refresh = QPushButton("Refresh COM ports")
+        form.addRow(refresh)
+        refresh.clicked.connect(self._refresh_ports)
+        self.link.currentIndexChanged.connect(lambda: refresh.setVisible(self.link.currentData() != "telerc_udp"))
+        refresh.setVisible(self.link.currentData() != "telerc_udp")
         self.connection.clicked.connect(self._toggle_connection)
         self.control.clicked.connect(self._toggle_control)
         self.arm.clicked.connect(lambda: self._show_result(self.mav.arm()))
@@ -108,6 +113,10 @@ class WheelDialog(QDialog):
         self.timer.timeout.connect(self._refresh)
         self.timer.start(100)
         self._refresh()
+
+    def _refresh_ports(self):
+        for port in (self.lora_port, self.elrs_port):
+            refresh_ports(port)
 
     def _show_link_fields(self):
         form = self.setup.layout()
@@ -188,13 +197,16 @@ class WheelDialog(QDialog):
 
     def _toggle_control(self):
         if self.mav.snapshot().control_enabled:
-            self.mav.disable_control()
-            self.message.setText("PC Control disabled.")
+            released = self.mav.disable_control()
+            self.message.setText("PC Control disabled." if released is not False
+                                 else "PC Control disabled locally. Verify override release at the rover.")
             self._refresh()
         else:
             self._show_result(self.mav.enable_control())
 
     def _refresh(self):
+        if self._connected and not self.mav.worker_running():
+            self._connected = False
         sample = self.wheel.snapshot()
         devices = [(d.name, d.guid) for d in self.wheel.devices()]
         listed = [(self.device.itemText(i), self.device.itemData(i)) for i in range(self.device.count())]
@@ -219,9 +231,12 @@ class WheelDialog(QDialog):
         takeover = snap.takeover_status(now) if settings.elrs_takeover and self._connected else ""
         live = snap.state == LinkState.CONNECTED
         state = f"Rover {snap.vehicle_system} · {snap.mode} · {'Armed' if snap.armed else 'Disarmed'}" if live else snap.state.value
-        owner = "PC Control active" if snap.control_enabled else takeover or (
-            "CH6 HIGH · PC Control off" if live and settings.elrs_takeover else "PC Control off"
-        )
+        if snap.awaiting_neutral_override:
+            owner = "Acquiring PC control · keep wheel and pedals neutral"
+        elif snap.control_enabled:
+            owner = "PC Control active"
+        else:
+            owner = takeover or ("CH6 HIGH · PC Control off" if live and settings.elrs_takeover else "PC Control off")
         self.link_status.setText(f"{state} · {owner}" + (f"\n{snap.error}" if snap.error else ""))
         ready = not takeover and can_enable_control(
             settings=settings, link_state=snap.state, frame=sample.frame,
@@ -229,7 +244,7 @@ class WheelDialog(QDialog):
         ).allowed
         self.control.setEnabled(snap.control_enabled or ready)
         self.control.setText("Disable PC Control" if snap.control_enabled else "Enable PC Control")
-        self.arm.setEnabled(ready and not snap.armed and (
+        self.arm.setEnabled(ready and not snap.armed and not snap.awaiting_neutral_override and (
             (settings.link_mode != "lora_usb" and not settings.elrs_takeover) or snap.control_enabled
         ))
         self.disarm.setEnabled(live and snap.armed and not takeover)

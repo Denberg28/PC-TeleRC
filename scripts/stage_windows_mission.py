@@ -13,7 +13,8 @@ def stage(commit):
  target=desktop/'Fleet-firmware';target.mkdir(exist_ok=True);shutil.copyfile(archive,target/FW_NAME)
  shutil.copyfile(ROOT/'docs/FLEET-STATION.md',desktop/'START-HERE.md')
  shutil.copyfile(ROOT/f'docs/releases/v{VERSION}.md',desktop/'RELEASE.md')
- shutil.copyfile(ROOT/'docs/THIRD-PARTY.md',desktop/'THIRD-PARTY.md')
+ for guide in ('MANUAL-WHEEL.md','ELRS.md','THIRD-PARTY.md'):
+  shutil.copyfile(ROOT/'docs'/guide,desktop/guide)
  shutil.copyfile(report,desktop/report.name)
  (desktop/'build-provenance.json').write_text(json.dumps(dict(version=VERSION,source_commit=commit,
   firmware='fleet 0.5.0rc1 + PWM converter 1.0.5',firmware_source_commit=FIRMWARE_COMMIT,firmware_sha256=digest,

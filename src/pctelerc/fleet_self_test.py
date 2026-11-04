@@ -267,6 +267,10 @@ def run(report_path):
     manual.append(isinstance(dialog,dialog_type) and not dialog.mav.snapshot().running
                   and not dialog.control.isEnabled() and not dialog.arm.isEnabled()
                   and not dialog.disarm.isEnabled())
+    if isinstance(dialog,dialog_type):
+     dialog._connected=True  # A link worker exited before the next UI refresh.
+     dialog._refresh()
+     checks['manual_wheel_retries_failed_link']=dialog.connection.text()=='Connect' and dialog.setup.isEnabled()
     if dialog is not None:dialog.reject()
    try:
     QTimer.singleShot(0,close_manual);window.wheel_button.click()

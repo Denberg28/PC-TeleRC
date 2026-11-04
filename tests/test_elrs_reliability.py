@@ -15,19 +15,22 @@ from test_elrs_serial import FakeSerial, wait_until
 
 
 @pytest.fixture
-def ready(monkeypatch):
+def ready(monkeypatch, request):
     import serial
     import pctelerc.mavlink as module
     monkeypatch.setattr(serial, "Serial", FakeSerial)
     clock = SimpleNamespace(now=100.0)
     monkeypatch.setattr(module, "time", SimpleNamespace(monotonic=lambda: clock.now, sleep=lambda _: None))
     service = MavlinkService()
-    service.configure(AppSettings(link_mode="elrs_serial", elrs_port="COM5"))
+    guarded = getattr(request, "param", False)
+    service.configure(AppSettings(link_mode="elrs_serial", elrs_port="COM5", elrs_takeover=guarded))
     link = VehicleSerial("COM5")
     service._link = link
     service._control_mav = mavlink1.MAVLink(link, srcSystem=255, srcComponent=190)
     service._snapshot = MavlinkSnapshot(running=True, state=LinkState.CONNECTED,
                                         last_heartbeat=100, vehicle_system=42, vehicle_component=1)
+    if guarded:
+        service._snapshot = replace(service.snapshot(), mode="MANUAL", takeover_pwm=1950, takeover_at=clock.now)
     service.set_control_frame(ControlFrame(0, 0, 100), 3)
     yield service, link, clock
     service.disable_control()
@@ -229,3 +232,55 @@ def test_worker_faults_latch_off_without_automatic_reopen(monkeypatch, fault):
         assert len(ports) == 1
     finally:
         service.stop()
+
+
+@pytest.mark.parametrize("ready", [True], indirect=True)
+def test_guarded_enable_requires_a_neutral_first_write(ready):
+    service, link, clock = ready
+    assert service.enable_control()[0]
+    assert service.snapshot().awaiting_neutral_override
+    assert not service.arm()[0]
+    service.set_control_frame(ControlFrame(.2, .4, clock.now, acquisition_ready=False), 3)
+    service._control_tick(clock.now)
+    assert service.snapshot().failsafe_latched
+    assert not service.snapshot().awaiting_neutral_override
+    assert not link.port.tx
+
+    service.set_control_frame(ControlFrame(.01, .01, clock.now), 3)
+    assert service.enable_control()[0]
+    service._control_tick(clock.now)
+    first = messages(link)[0]
+    assert (first.chan1_raw, first.chan2_raw) == (1500, 1500)
+    assert not service.snapshot().awaiting_neutral_override
+    assert service.arm()[0]
+
+
+def test_guarded_wifi_worker_stall_blocks_arm_and_resumed_drive(monkeypatch):
+    import pctelerc.mavlink as module
+
+    clock = SimpleNamespace(now=100.0)
+    monkeypatch.setattr(module, "time", SimpleNamespace(monotonic=lambda: clock.now, sleep=lambda _: None))
+    service = MavlinkService()
+    service.configure(AppSettings(elrs_takeover=True, target_host="127.0.0.1"))
+    service._link = object()
+    service._control_mav = SimpleNamespace()
+    service._snapshot = MavlinkSnapshot(
+        running=True, state=LinkState.CONNECTED, mode="MANUAL",
+        last_heartbeat=clock.now, takeover_pwm=1950, takeover_at=clock.now,
+    )
+    writes = []
+    monkeypatch.setattr(service, "_send_override", lambda steer, drive: writes.append((steer, drive)) or True)
+    monkeypatch.setattr(service, "_send_neutral_then_release", lambda: True)
+    service.set_control_frame(ControlFrame(0, 0, clock.now), 3)
+    assert service.enable_control()[0]
+    service._control_tick(clock.now)
+    assert writes == [(1500, 1500)]
+
+    clock.now += .5
+    service.set_control_frame(ControlFrame(0, 0, clock.now), 3)
+    assert "stalled" in service.arm()[1]
+    service.set_control_frame(ControlFrame(.8, .8, clock.now), 3)
+    service._control_tick(clock.now)
+    assert not service.snapshot().control_enabled
+    assert "watchdog" in service.snapshot().error
+    assert writes == [(1500, 1500)]

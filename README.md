@@ -23,7 +23,7 @@ RC takeover and auxiliary OFF qualification remain pending; this is a prerelease
 
 ## Manual wheel and ELRS takeover
 
-This development branch adds **Manual wheel** to the fleet window. Close the fleet
+The v1.2.0rc10 development candidate adds **Manual wheel** to the fleet window. Close the fleet
 BASE first, open the manual workspace, select a Windows USB steering wheel and
 calibrate its pedals. It supports one rover over TeleRC Wi-Fi, a matching manual
 LoRa BASE, or compatible ELRS USB MAVLink. Use the **CH6 permission** option with

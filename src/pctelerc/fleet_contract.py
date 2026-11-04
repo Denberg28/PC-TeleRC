@@ -12,4 +12,4 @@ FROZEN_CHECKS |= frozenset('fc_load_control_visible fc_view_read_only_modeless f
 FROZEN_CHECKS |= frozenset('compact_dark_theme rover_icon_resolutions theme_assets_decode optional_panels_no_authority'.split())
 FROZEN_CHECKS |= frozenset('unreadable_draft_retained draft_recovery_copy recovery_no_authority base_preference_failure_consistent'.split())
 
-FROZEN_CHECKS |= frozenset(('manual_wheel_opens_offline', 'manual_wheel_blocks_open_base'))
+FROZEN_CHECKS |= frozenset(('manual_wheel_opens_offline', 'manual_wheel_blocks_open_base', 'manual_wheel_retries_failed_link'))

@@ -10,7 +10,8 @@
 3. Choose the link and a low drive limit. Connect, wait for a fresh rover
    heartbeat, center the controls, then select **Enable PC Control**. Arm only
    when ready. Opening the workspace, calibration and reconnecting leave
-   control off.
+   control off. If the link fails to open or the worker exits, select the radio
+   port again and reconnect manually. **Refresh COM ports** updates the USB list.
 
 | Link | Setup |
 | --- | --- |
@@ -43,7 +44,7 @@ failsafe to handle handset RF loss.
 | Reported switch state | PC behavior |
 | --- | --- |
 | LOW, below 1200 µs | Latches PC control off and releases any owned steering and drive overrides. The FC permits handset control in MANUAL. |
-| HIGH, above 1800 µs | Permits explicit PC enable in MANUAL with centered steering and released pedals. The switch alone leaves control off. |
+| HIGH, above 1800 µs | Permits explicit PC enable in MANUAL with centered steering and released pedals. The first override is neutral, and ARM is available after that write. The switch alone leaves control off. |
 | Middle, invalid or stale | Latches PC control off. Recovery requires valid telemetry and manual re-enable. |
 
 With wheels raised and an independent motor cutoff within reach, test steering
