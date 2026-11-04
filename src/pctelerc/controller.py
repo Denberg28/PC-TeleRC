@@ -63,6 +63,7 @@ class WheelService:
         self._stop.set()
         if self._thread:
             self._thread.join(timeout=1.5)
+        return self._thread is None or not self._thread.is_alive()
 
     def configure(self, settings: AppSettings):
         with self._lock:
@@ -177,6 +178,7 @@ class WheelService:
                     steer_raw,
                     AxisConfig(settings.deadzone, settings.expo, settings.invert_steer),
                 )
+                centered = abs(steer) <= .05
                 steer = apply_sensitivity(steer, settings.steering_sensitivity)
 
                 if settings.pedal_mode == "combined":
@@ -186,6 +188,7 @@ class WheelService:
                         invert=settings.invert_throttle,
                         deadzone=settings.deadzone,
                     )
+                    pedals_released = abs(throttle) <= .05
                 else:
                     throttle_raw = axes[settings.throttle_axis] if settings.throttle_axis < len(axes) else 1.0
                     brake_raw = axes[settings.brake_axis] if settings.brake_axis < len(axes) else 1.0
@@ -197,8 +200,13 @@ class WheelService:
                     )
                     if abs(throttle) <= settings.deadzone:
                         throttle = 0.0
+                    pedals_released = (
+                        (-throttle_raw if settings.invert_throttle else throttle_raw) >= .90
+                        and (-brake_raw if settings.invert_brake else brake_raw) >= .90
+                    )
 
-                frame = ControlFrame(steer, throttle, now, session)
+                frame = ControlFrame(steer, throttle, now, session,
+                                     acquisition_ready=centered and pedals_released)
                 with self._lock:
                     self._snapshot = ControllerSnapshot(
                         connected=True,

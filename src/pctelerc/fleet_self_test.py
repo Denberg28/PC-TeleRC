@@ -251,10 +251,28 @@ def run(report_path):
    try:
     window.toggle_base();hub=window.hub
     opened=hub is not None and window.base_button.text()=='Close BASE' and not window.port.isEnabled() and not window.refresh.isEnabled() and 'could not be saved' in window.status.text()
+    window.wheel_button.click()
+    checks['manual_wheel_blocks_open_base']=window.hub is hub and 'Close the fleet BASE' in window.status.text()
     window.toggle_base()
     checks['base_preference_failure_consistent']=opened and hub.stopped.is_set() and window.hub is None and window.port.isEnabled() and not any(p.service.running for p in window.panels.values())
    finally:
     window.hub_factory=forbidden;ui.save_settings=lambda *_:None
+   from . import wheel_dialog
+   # Exercise the packaged entry point without starting the wheel worker or opening a link.
+   dialog_type=wheel_dialog.WheelDialog
+   wheel_dialog.WheelDialog=lambda parent:dialog_type(parent,start_services=False)
+   manual=[]
+   def close_manual():
+    dialog=app.activeModalWidget()
+    manual.append(isinstance(dialog,dialog_type) and not dialog.mav.snapshot().running
+                  and not dialog.control.isEnabled() and not dialog.arm.isEnabled()
+                  and not dialog.disarm.isEnabled())
+    if dialog is not None:dialog.reject()
+   try:
+    QTimer.singleShot(0,close_manual);window.wheel_button.click()
+    checks['manual_wheel_opens_offline']=manual==[True] and window.hub is None
+   finally:
+    wheel_dialog.WheelDialog=dialog_type
 
   except Exception as exc:checks['error']=type(exc).__name__+': '+str(exc)
   finally:

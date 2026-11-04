@@ -13,6 +13,7 @@ class AppSettings:
     link_mode: str = "telerc_udp"
     lora_port: str = ""
     elrs_port: str = ""
+    elrs_takeover: bool = False
     bind_host: str = "0.0.0.0"
     listen_port: int = 14550
     target_host: str = ""

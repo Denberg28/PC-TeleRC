@@ -8,7 +8,7 @@ from typing import Optional
 
 from .config import AppSettings
 from .core import ControlFrame, LinkState, apply_sensitivity, heartbeat_link_state, normalized_to_pwm, PWM_NEUTRAL
-from .field_safety import can_arm, can_continue_control, can_enable_control
+from .field_safety import SafetyDecision, can_arm, can_continue_control, can_enable_control
 from .network_errors import describe_mavlink_start_error
 from .serial_errors import RadioConnectionError, describe_serial_error
 
@@ -47,6 +47,21 @@ class MavlinkSnapshot:
     gps_timestamp: float | None = None
     satellites: int | None = None
     position_timestamp: float | None = None
+    takeover_pwm: int | None = None
+    takeover_at: float | None = None
+
+    def takeover_status(self, now: float) -> str:
+        if self.takeover_at is None or not 0 <= now - self.takeover_at <= 1:
+            return "CH6 telemetry unavailable or stale"
+        if self.takeover_pwm is None:
+            return "CH6 input unavailable"
+        if self.takeover_pwm < 1200:
+            return "ELRS selected · CH6 LOW"
+        if self.takeover_pwm <= 1800:
+            return "CH6 between switch positions"
+        if self.mode != "MANUAL":
+            return "CH6 HIGH · select MANUAL on the rover"
+        return ""
 
 
 class MavlinkService:
@@ -85,6 +100,9 @@ class MavlinkService:
         self._lora_backend = "DIRECT"
         self._lora_stop_baseline = None
         self._owns_elrs_override = False
+        self._owns_guarded_override = False
+        self._guard_release_only = False
+        self._rc_boot_ms = None
         self._last_elrs_tick = None
         self._next_elrs_send = 0.0
         self._enabled_controller_session = None
@@ -98,6 +116,10 @@ class MavlinkService:
         with self._lock:
             old = self._settings
             link = self._link
+        if validated != old and (old.elrs_takeover or validated.elrs_takeover):
+            if link is not None:
+                raise ValueError("Disconnect before editing settings with the CH6 interlock.")
+            self.disable_control()
         if validated != old and (old.link_mode in ("elrs_serial", "elrs_backpack") or validated.link_mode in ("elrs_serial", "elrs_backpack")):
             self.disable_control()
             routing = ("link_mode", "elrs_port", "lora_port", "bind_host", "listen_port", "target_host", "target_port", "backpack_host", "backpack_listen_port", "backpack_target_port")
@@ -192,9 +214,9 @@ class MavlinkService:
             return self._enable_control()
 
     def _elrs_link_state(self, snap, settings):
-        if settings.link_mode != "elrs_serial":
+        if settings.link_mode != "elrs_serial" and not settings.elrs_takeover:
             return snap.state
-        if snap.running and not self._stop.is_set() and self._link is not None:
+        if settings.link_mode == "elrs_serial" and snap.running and not self._stop.is_set() and self._link is not None:
             try:
                 self._link.check_health()
             except OSError:
@@ -221,6 +243,13 @@ class MavlinkService:
         )
         if not decision.allowed:
             return False, decision.message
+        if settings.elrs_takeover:
+            if reason := snap.takeover_status(time.monotonic()):
+                return False, reason
+            if self._control_enabled:
+                return True, "PC Control is already enabled."
+            if self._owns_guarded_override:
+                return False, "Prior override release is unconfirmed locally. Disconnect before retrying."
         if settings.link_mode == "lora_usb" and self._lora_backend == "ARDUROVER":
             status = getattr(self._link, "remote_status", None)
             if snap.mode != "MANUAL" or status is None or not status.fresh(time.monotonic()):
@@ -233,6 +262,8 @@ class MavlinkService:
             self._failsafe_latched = False
             self._control_enabled = True
             self._enabled_controller_session = frame.session
+            if settings.elrs_takeover:
+                self._guard_release_only = False
             if settings.link_mode == "elrs_serial":
                 self._owns_elrs_override = True
                 self._last_elrs_tick = time.monotonic()
@@ -265,6 +296,8 @@ class MavlinkService:
                 steer_pwm=PWM_NEUTRAL,
                 throttle_pwm=PWM_NEUTRAL,
             )
+        if self._settings.elrs_takeover:
+            return self._send_neutral_then_release()
         if self._settings.link_mode == "elrs_serial":
             return self._send_neutral_then_release() if self._owns_elrs_override else True
         if was_enabled or link_available:
@@ -298,6 +331,8 @@ class MavlinkService:
             return False, decision.message
         if conn is None or control_mav is None:
             return False, "Vehicle link is not connected."
+        if settings.elrs_takeover and not snap.control_enabled:
+            return False, "Enable PC Control at neutral before arming."
         if settings.link_mode == "lora_usb":
             required = "MANUAL" if self._lora_backend == "ARDUROVER" else "DIRECT"
             if not snap.control_enabled or snap.mode != required:
@@ -311,7 +346,7 @@ class MavlinkService:
 
     def disarm(self):
         with self._send_lock:
-            if self._settings.link_mode in ("elrs_serial", "lora_usb"):
+            if self._settings.elrs_takeover or self._settings.link_mode in ("elrs_serial", "lora_usb"):
                 self.disable_control()
             return self._send_arm_command(False)
 
@@ -324,6 +359,8 @@ class MavlinkService:
             control_mav = self._control_mav
             sysid = snap.vehicle_system
             compid = snap.vehicle_component
+        if self._settings.elrs_takeover and (reason := snap.takeover_status(time.monotonic())):
+            return False, reason
         if self._elrs_link_state(snap, self._settings) != LinkState.CONNECTED or conn is None or control_mav is None or sysid is None:
             return False, "Vehicle link is not connected."
         try:
@@ -366,6 +403,9 @@ class MavlinkService:
 
     def _configure_link_target(self, link, settings: AppSettings):
         """Configure outbound writes on the already-bound receive socket."""
+        if settings.link_mode == "telerc_udp" and settings.elrs_takeover:
+            link.configure_target(settings.target_host, settings.target_port)
+            return
         if hasattr(link, "destination"):
             return  # USB routing is fixed when the port opens.
         try:
@@ -399,6 +439,11 @@ class MavlinkService:
                 from .backpack import BackpackTelemetry
                 link = BackpackTelemetry(settings.backpack_host, settings.backpack_listen_port,
                                          settings.backpack_target_port, settings.bind_host)
+            elif settings.link_mode == "telerc_udp" and settings.elrs_takeover:
+                from .transport import VehicleUDP
+                from ipaddress import IPv4Address
+                IPv4Address(settings.target_host)
+                link = VehicleUDP(settings.bind_host, settings.listen_port)
             elif settings.link_mode == "telerc_udp":
                 link = mavutil.mavlink_connection(
                     f"udpin:{settings.bind_host}:{settings.listen_port}",
@@ -444,6 +489,9 @@ class MavlinkService:
                 self._bound_serial = self._serial_port(settings)
                 self._control_enabled = False
                 self._owns_elrs_override = False
+                self._owns_guarded_override = False
+                self._guard_release_only = False
+                self._rc_boot_ms = None
                 self._last_elrs_tick = None
                 self._next_elrs_send = 0.0
                 if settings.link_mode == "elrs_serial":
@@ -467,11 +515,19 @@ class MavlinkService:
                 # Otherwise a worker stall/outage ending with a heartbeat could
                 # hide the gap and leave previously enabled control active.
                 self._refresh_link_state(now)
-                msg = link.recv_msg() if settings.link_mode in ("elrs_serial", "elrs_backpack") else link.recv_match(blocking=False)
+                if settings.elrs_takeover:
+                    with self._send_lock:
+                        self._revoke_takeover(now)
+                msg = link.recv_msg() if settings.elrs_takeover or settings.link_mode in ("elrs_serial", "elrs_backpack") else link.recv_match(blocking=False)
                 now = time.monotonic()
                 self._refresh_link_state(now)
                 if msg is not None and msg.get_type() != "BAD_DATA":
-                    self._handle_message(msg, now)
+                    if settings.elrs_takeover:
+                        with self._send_lock:
+                            self._handle_message(msg, now)
+                            self._revoke_takeover(now)
+                    else:
+                        self._handle_message(msg, now)
 
                 if now >= next_hb:
                     if settings.link_mode == "elrs_backpack":
@@ -533,6 +589,7 @@ class MavlinkService:
                     state=LinkState.DISCONNECTED,
                     last_heartbeat=None, heartbeat_age=None,
                     vehicle_system=None, vehicle_component=None, armed=False,
+                    takeover_pwm=None, takeover_at=None,
                     control_enabled=False,
                     steer_pwm=PWM_NEUTRAL, throttle_pwm=PWM_NEUTRAL,
                 )
@@ -546,6 +603,25 @@ class MavlinkService:
                 self._snapshot,
                 rx_messages=self._snapshot.rx_messages + 1,
             )
+
+            if typ == "RC_CHANNELS" and self._settings.elrs_takeover:
+                if (snap.vehicle_system, snap.vehicle_component) == (msg.get_srcSystem(), msg.get_srcComponent()):
+                    boot_ms = msg.time_boot_ms
+                    elapsed = None if self._rc_boot_ms is None else (boot_ms - self._rc_boot_ms) & 0xffffffff
+                    if elapsed is None or 0 < elapsed < 0x80000000:
+                        self._rc_boot_ms = boot_ms
+                        pwm = msg.chan6_raw
+                        snap = replace(snap, takeover_pwm=pwm if msg.chancount >= 6 and 800 <= pwm <= 2200 else None,
+                                       takeover_at=now)
+                self._snapshot = snap
+                return
+
+            if typ == "HEARTBEAT" and self._settings.elrs_takeover and (
+                msg.type != 10 or msg.autopilot != 3 or msg.get_srcComponent() != 1
+                or msg.get_srcSystem() in (0, 255)
+            ):
+                self._snapshot = snap
+                return
 
             # Display telemetry is accepted only from the locked autopilot.
             # It never creates or renews a heartbeat and never changes control.
@@ -653,6 +729,27 @@ class MavlinkService:
 
             self._snapshot = snap
 
+    def _revoke_takeover(self, now: float) -> bool:
+        # Called under the send lock, including on each received switch/mode report.
+        # A LOW then HIGH between control ticks must still revoke PC ownership.
+        with self._lock:
+            if not self._settings.elrs_takeover or not self._control_enabled:
+                return False
+            snap = self._snapshot
+            reason = snap.takeover_status(now)
+            if not reason:
+                return False
+            self._control_enabled = False
+            self._failsafe_latched = True
+            self._guard_release_only = True
+            self._snapshot = replace(
+                snap, control_enabled=False, failsafe_latched=True,
+                steer_pwm=PWM_NEUTRAL, throttle_pwm=PWM_NEUTRAL,
+                error=f"PC control stopped: {reason}. Re-enable manually at neutral.",
+            )
+        self._send_neutral_then_release()
+        return True
+
     def _refresh_link_state(self, now: float):
         with self._send_lock:
             return self._serialized_refresh_link_state(now)
@@ -679,6 +776,7 @@ class MavlinkService:
                 self._control_enabled = False
                 self._failsafe_latched = True
                 release = True
+                self._guard_release_only = True
                 snap = replace(snap,
                     steer_pwm=PWM_NEUTRAL, throttle_pwm=PWM_NEUTRAL,
                     error=f"Control stopped: rover heartbeat missing for {age:.2f}s "
@@ -702,6 +800,8 @@ class MavlinkService:
 
     def _serialized_control_tick(self, now: float):
         if self._settings.link_mode == "elrs_backpack":
+            return
+        if self._revoke_takeover(now):
             return
         self._refresh_control_source()
         with self._lock:
@@ -728,17 +828,14 @@ class MavlinkService:
         )
         if (frame is not None and self._enabled_controller_session is not None
                 and frame.session != self._enabled_controller_session):
-            from .field_safety import SafetyDecision
             decision = SafetyDecision(False, "controller_reconnected",
                                       "Controller reconnected or changed; re-enable manually at neutral.")
         elif not decision.allowed and decision.code == "controller_stale":
-            from .field_safety import SafetyDecision
             age = "missing" if frame is None else f"{max(0.0, now - frame.timestamp):.3f}s old"
             decision = SafetyDecision(False, decision.code,
                                       f"Controller input missing or stale: {age} (limit {settings.controller_timeout:.3f}s).")
         if (settings.link_mode == "elrs_serial" and previous_tick is not None
                 and now - previous_tick > settings.controller_timeout):
-            from .field_safety import SafetyDecision
             decision = SafetyDecision(False, "worker_delayed", "Control worker missed its watchdog deadline.")
         initializing_lora = (
             settings.link_mode == "lora_usb" and snap.mode == "FAILSAFE"
@@ -746,7 +843,6 @@ class MavlinkService:
             and frame is not None and frame.neutral and abs(frame.steering) <= .05
         )
         if settings.link_mode == "lora_usb" and self._lora_backend == "ARDUROVER":
-            from .field_safety import SafetyDecision
             status = getattr(self._link, "remote_status", None)
             acquiring = self._lora_direct_deadline is not None
             valid = status is not None and status.fresh(now)
@@ -768,7 +864,6 @@ class MavlinkService:
                 decision = SafetyDecision(False, "lora_ownership_lost", "LoRa rover released control; re-enable manually at neutral.")
             initializing_lora = acquiring
         if settings.link_mode == "lora_usb" and self._lora_backend == "DIRECT" and snap.mode != "DIRECT" and not initializing_lora:
-            from .field_safety import SafetyDecision
             decision = SafetyDecision(False, "lora_mode", "LoRa motor controller left DIRECT mode.")
         if not decision.allowed:
             with self._lock:
@@ -796,6 +891,9 @@ class MavlinkService:
             apply_sensitivity(frame.throttle, settings.throttle_sensitivity),
             settings.throttle_limit,
         )
+        if settings.elrs_takeover:
+            # A failed write may still have delivered bytes. Attempt release in either case.
+            self._owns_guarded_override = True
         if self._send_override(steer, throttle):
             with self._lock:
                 self._snapshot = replace(
@@ -843,6 +941,8 @@ class MavlinkService:
         if self._settings.link_mode == "elrs_backpack":
             return
         with self._lock:
+            if self._settings.elrs_takeover and not self._control_enabled:
+                return
             conn = self._link
             control_mav = self._control_mav
         if conn is None or control_mav is None or not self._has_send_destination(conn):
@@ -850,7 +950,7 @@ class MavlinkService:
         try:
             from pymavlink.dialects.v10 import ardupilotmega as mavlink1
             with self._send_lock:
-                if self._stop.is_set():
+                if self._stop.is_set() or (self._settings.elrs_takeover and not self._control_enabled):
                     return
                 control_mav.heartbeat_send(
                     mavlink1.MAV_TYPE_GCS,
@@ -914,8 +1014,11 @@ class MavlinkService:
             conn = self._link
             control_mav = self._control_mav
             elrs = self._settings.link_mode == "elrs_serial"
-            owned = self._owns_elrs_override
-        if elrs and not owned:
+            guarded = self._settings.elrs_takeover
+            release_only = guarded and (self._guard_release_only
+                or bool(self._snapshot.takeover_status(time.monotonic())))
+            owned = self._owns_guarded_override if guarded else self._owns_elrs_override
+        if (elrs or guarded) and not owned:
             return True
         if conn is None or control_mav is None:
             return False
@@ -932,8 +1035,10 @@ class MavlinkService:
         delivered = False
         for _ in range(self.RELEASE_RETRIES):
             try:
-                neutral_sent = self._send_override(PWM_NEUTRAL, PWM_NEUTRAL)
-                time.sleep(0.02)
+                neutral_sent = False
+                if not release_only:
+                    neutral_sent = self._send_override(PWM_NEUTRAL, PWM_NEUTRAL)
+                    time.sleep(0.02)
 
                 with self._lock:
                     snap = self._snapshot
@@ -954,7 +1059,7 @@ class MavlinkService:
                         compid or 1,
                         *channels,
                     )
-                delivered = delivered or neutral_sent
+                delivered = delivered or neutral_sent or guarded
                 time.sleep(0.02)
 
             except Exception as exc:
@@ -962,6 +1067,8 @@ class MavlinkService:
                     "Neutral/release attempt failed: %s",
                     exc,
                 )
+        if guarded and delivered:
+            self._owns_guarded_override = False
         if elrs:
             with self._lock:
                 if delivered:

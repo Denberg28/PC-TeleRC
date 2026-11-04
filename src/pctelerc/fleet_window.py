@@ -43,7 +43,11 @@ class FleetWindow(QMainWindow):
         brand = QLabel('PC TeleRC');brand.setObjectName('Brand')
         top.addWidget(brand)
         subtitle=QLabel('Fleet missions');subtitle.setObjectName('Muted');top.addWidget(subtitle)
-        top.addStretch();top.addWidget(QLabel('BASE USB'))
+        self.wheel_button = QPushButton('Manual wheel')
+        self.wheel_button.clicked.connect(self.open_wheel)
+        top.addStretch()
+        top.addWidget(self.wheel_button)
+        top.addWidget(QLabel('BASE USB'))
         self.port = QComboBox();self.port.setEditable(True);self.port.setMinimumWidth(150);self.port.setMaximumWidth(220);self.port.setAccessibleName('Fleet BASE USB port')
         refresh_ports(self.port)
         self.port.setCurrentText(self.settings.lora_port)
@@ -245,6 +249,15 @@ class FleetWindow(QMainWindow):
         if self.map.points and rover not in self.map.positions:
             self.map._center=self.map.points[0]
             self.map.auto_fit=False
+
+    def open_wheel(self):
+        if self.hub is not None or any(panel.service.running for panel in self.panels.values()):
+            self.status.setText('Close the fleet BASE and rover sessions before opening Manual wheel')
+            return
+        from .wheel_dialog import WheelDialog
+        dialog = WheelDialog(self)
+        dialog.exec()
+        dialog.deleteLater()
 
     def toggle_base(self):
         if self.hub is not None:

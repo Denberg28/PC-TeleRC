@@ -21,10 +21,20 @@ before saving a replacement. A USB preference-save failure keeps the opened BASE
 visible and closable. Earlier rc8, rc7 and rc6 downloads remain available for rollback. Physical RF, stopping,
 RC takeover and auxiliary OFF qualification remain pending; this is a prerelease.
 
-The sections below document earlier desktop releases. Their camera, wheel,
-keyboard, Wi-Fi/manual LoRa and ELRS interfaces are **not included in the current
-map-only fleet executable**. Use the corresponding earlier release and firmware
-when those modes are needed; do not mix protocol families.
+## Manual wheel and ELRS takeover
+
+This development branch adds **Manual wheel** to the fleet window. Close the fleet
+BASE first, open the manual workspace, select a Windows USB steering wheel and
+calibrate its pedals. It supports one rover over TeleRC Wi-Fi, a matching manual
+LoRa BASE, or compatible ELRS USB MAVLink. Use the **CH6 permission** option with
+a directly connected ELRS receiver on a Wi-Fi or ELRS USB MAVLink setup.
+
+See [wheel and handset setup](docs/MANUAL-WHEEL.md) for ArduRover switch mapping,
+link compatibility and the restrained bench test. The published v1.2.0rc9
+download above predates the manual workspace.
+
+The sections below document earlier desktop releases, including their camera and
+keyboard interfaces.
 
 # PC TeleRC v1.0.1
 

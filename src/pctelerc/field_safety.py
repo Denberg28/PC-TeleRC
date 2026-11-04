@@ -13,6 +13,13 @@ class SafetyDecision:
 
 
 def validate_mapping(settings: AppSettings, axis_count: int | None = None) -> SafetyDecision:
+    if settings.elrs_takeover:
+        if settings.link_mode not in ("telerc_udp", "elrs_serial"):
+            return SafetyDecision(False, "takeover_link", "CH6 telemetry interlock requires Wi-Fi or ELRS USB MAVLink.")
+        if settings.link_mode == "telerc_udp" and not settings.target_host:
+            return SafetyDecision(False, "takeover_target", "Set the rover's fixed Wi-Fi target IP for takeover.")
+        if 6 in (settings.steering_channel, settings.throttle_channel):
+            return SafetyDecision(False, "takeover_channel", "CH6 is reserved for the receiver switch.")
     if settings.link_mode == "telerc_udp" and max(settings.steering_channel, settings.throttle_channel) > 4:
         return SafetyDecision(False, "bridge_mapping", "Wi-Fi bridge accepts control on CH1–CH4 only.")
     if settings.link_mode == "lora_usb" and (settings.steering_channel, settings.throttle_channel) != (1, 2):
@@ -46,9 +53,11 @@ def can_enable_control(
         return SafetyDecision(False, "controller_stale", "Controller input is missing or stale.")
     if settings.input_source == "keyboard" and not frame.acquisition_ready:
         return SafetyDecision(False, "keys_held", "Release all driving keys before enabling PC control or arming.")
+    if settings.elrs_takeover and settings.input_source == "wheel" and not frame.acquisition_ready:
+        return SafetyDecision(False, "wheel_not_neutral", "Center the wheel and release both pedals before enabling PC control.")
     if frame is None or not frame.neutral:
         return SafetyDecision(False, "throttle_not_neutral", "Release throttle/brake to neutral before enabling PC control.")
-    if settings.link_mode in ("lora_usb", "telerc_udp") and abs(frame.steering) > 0.05:
+    if (settings.elrs_takeover or settings.link_mode in ("lora_usb", "telerc_udp")) and abs(frame.steering) > 0.05:
         return SafetyDecision(False, "steering_not_neutral", "Center the wheel and release pedals before enabling control.")
     return SafetyDecision(True, "ok", "PC control prerequisites satisfied.")
 
