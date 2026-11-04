@@ -3,7 +3,7 @@ from pathlib import Path
 from provision import create_project,add_device
 
 def main():
-    print('TeleRC Scalable LoRa 0.5.0rc1 — saved network project')
+    print('TeleRC Fleet LoRa 0.5.0rc2 — saved network project')
     project=Path(input('Private network project file (existing, or a new filename): ').strip()).expanduser()
     if project==Path('.'):raise ValueError('Choose a private project file')
     if not project.exists():

@@ -12,12 +12,12 @@ from pctelerc.mission_protocol.usb_gateway import Decoder,encode
 @pytest.fixture(scope='module')
 def binaries(tmp_path_factory):
  temp=tmp_path_factory.mktemp('fleet-roles');profiles=temp/'profiles';gen.provision(profiles,count=20,relays=0)
- gen.add_device(profiles/'NETWORK.private.json',profiles/'TeleRCFleet_NODE_3','NODE',3)
+ for id in (3,200):gen.add_device(profiles/'NETWORK.private.json',profiles/f'TeleRCFleet_NODE_{id}','NODE',id)
  result={}
- for role in ('BASE','ROVER_001','ROVER_002','ROVER_020','NODE_3'):
-  folder=profiles/('TeleRCFleet_'+role)
+ for role in ('BASE','ROVER_001','ROVER_002','ROVER_020','NODE_3','NODE_200','NODE_LEGACY_3'):
+  folder=profiles/('TeleRCFleet_'+('NODE_3' if role=='NODE_LEGACY_3' else role))
   # Existing TU2 relay firmware remains compatible; it cannot read endpoint keys.
-  if role=='NODE_3':
+  if role=='NODE_LEGACY_3':
    for h in (ROOT.parent/'scalable/firmware').glob('*.h'):
     if h.name!='Config.example.h':(folder/h.name).write_bytes(h.read_bytes())
   binary=temp/role
@@ -56,13 +56,17 @@ class FC:
   out=bytes(self.incoming);self.incoming.clear();return out
 
 class Network:
- def __init__(self,binaries):
-  self.procs={r:subprocess.Popen([str(p)],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True) for r,p in binaries.items()}
+ def __init__(self,binaries, *, legacy_node=False):
+  self.procs={r:subprocess.Popen([str(binaries['NODE_LEGACY_3'] if legacy_node and r=='NODE_3' else p)],
+    stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True) for r,p in binaries.items() if r!='NODE_LEGACY_3'}
   self.edges={frozenset(e) for e in [('BASE','ROVER_001'),('BASE','ROVER_002'),('BASE','NODE_3'),('NODE_3','ROVER_020')]}
   self.fc={i:FC(i) for i in (1,2,20)};self.pc=m.MAVLink(None,srcSystem=255,srcComponent=190)
   self.parsers={i:m.MAVLink(None) for i in self.fc};self.decoder=Decoder();self.active=set();self.pending=[];self.usb=bytearray();self.received=[];self.status=[];self.auto_upload=set();self.states={};self.now=0
  def close(self):
   for p in self.procs.values():p.terminate();p.wait(timeout=2)
+ def restart(self,role,binary):
+  old=self.procs[role];old.terminate();old.wait(timeout=2)
+  self.procs[role]=subprocess.Popen([str(binary)],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
  def open(self,id):self.active.add(id);self.usb.extend(encode(id,4,b'OPEN'))
  def send(self,id,msg):self.usb.extend(encode(id,1,msg.pack(self.pc)))
  def upload(self,id):self.auto_upload.add(id);self.send(id,m.MAVLink_mission_count_message(id,1,2,0))
@@ -105,7 +109,7 @@ def connect_three(net):
  assert not any(c.commands for c in net.fc.values())
 
 def test_three_rovers_monitor_upload_arm_start_without_cross_addressing(binaries):
- net=Network(binaries)
+ net=Network(binaries,legacy_node=True)
  try:
   connect_three(net)
   net.upload(1);net.run(14000,18000)
@@ -131,4 +135,61 @@ def test_one_unreachable_rover_does_not_stop_other_telemetry_or_copy_heartbeats(
   net.run(24000,26000)
   assert net.fc[20].host_beats==count
   assert not any(fc.commands for fc in net.fc.values())
+ finally:net.close()
+
+
+def test_two_hop_route_rediscovery_requires_new_command_session(binaries):
+ net=Network(binaries)
+ try:
+  first=frozenset(('BASE','NODE_3'))
+  second=frozenset(('NODE_3','NODE_200'))
+  net.edges.discard(frozenset(('NODE_3','ROVER_020')))
+  net.edges.update((second,frozenset(('NODE_200','ROVER_020'))))
+  connect_three(net)
+  net.edges.remove(first)
+  net.run(14000,20000)
+  assert any(r==20 and b'Route lost' in data for _,r,_,data in net.status)
+  assert {r for t,r,msg in net.received if 17500<t<20000 and msg.get_type()=='HEARTBEAT'}=={1,2}
+  hold=m.MAVLink_command_long_message(20,1,176,0,1,4,0,0,0,0,0)
+  net.send(20,hold)
+  net.restart('NODE_3',binaries['NODE_3'])
+  net.edges.add(first)
+  count=net.fc[20].host_beats
+  net.run(20000,29500)
+  assert any(t>25000 and r==20 and msg.get_type()=='HEARTBEAT' for t,r,msg in net.received)
+  assert net.fc[20].host_beats==count
+  net.send(20,hold)
+  net.run(29500,32000)
+  assert not net.fc[20].commands
+  assert net.fc[20].host_beats==count
+
+  net.usb.extend(encode(20,4,b'CLOSE'))
+  net.open(20)
+  # A discovery retry is paced at five seconds. Allow several slots for
+  # random relay contention while still bounding recovery.
+  for now in range(32000,50000,10):
+   net.step(now)
+   if net.fc[20].host_beats>count:break
+  assert net.fc[20].host_beats>count, net.status[-20:]
+  net.send(20,hold)
+  net.run(now+10,now+3010)
+  assert net.fc[20].commands==[176]
+ finally:net.close()
+
+
+def test_rover_reboot_invalidates_command_session_even_on_same_route(binaries):
+ net=Network(binaries)
+ try:
+  net.open(1)
+  hold=m.MAVLink_command_long_message(1,1,176,0,1,4,0,0,0,0,0)
+  net.send(1,hold)
+  net.run(0,4000)
+  assert net.fc[1].host_beats and not net.fc[1].commands
+
+  net.restart('ROVER_001',binaries['ROVER_001'])
+  net.send(1,hold)
+  net.run(4000,11000)
+  assert any(r==1 and b'rover rebooted' in data for _,r,_,data in net.status)
+  assert any(t>9500 and r==1 and msg.get_type()=='HEARTBEAT' for t,r,msg in net.received)
+  assert not net.fc[1].commands
  finally:net.close()

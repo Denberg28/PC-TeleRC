@@ -2,7 +2,7 @@
 from pathlib import Path
 import hashlib,json,os,shutil,subprocess,sys,tempfile,zipfile
 from release_safety import check_directory
-ROOT=Path(__file__).resolve().parents[1];FW=ROOT/'firmware/fleet';NAME='TeleRC-Fleet-LoRa-v0.5.0rc1'
+ROOT=Path(__file__).resolve().parents[1];FW=ROOT/'firmware/fleet';VERSION='0.5.0rc2';NAME='TeleRC-Fleet-LoRa-v'+VERSION
 FQBN='esp32:esp32:lilygo_t3s3:Revision=Radio_SX1262,PSRAM=disabled,USBMode=hwcdc,CDCOnBoot=cdc'
 sys.path.insert(0,str(FW/'tools'))
 from provision import provision,add_device
@@ -38,12 +38,12 @@ def main():
     boot=Path.home()/'.arduino15/packages/esp32/hardware/esp32/3.3.2/tools/partitions/boot_app0.bin';target=dest/'boot_app0.bin';shutil.copyfile(boot,target)
     images.append(dict(file=target.relative_to(stage).as_posix(),offset='0xe000',bytes=target.stat().st_size,sha256=sha(target)));record['images']=images
    records.append(record);print('PASS fleet board',kind,profile.name,flush=True)
- report=dict(version='0.5.0rc1',application='1.2.0rc1',source_commit=os.environ['GITHUB_SHA'],
+ report=dict(version=VERSION,application='1.2.0rc10',source_commit=os.environ['GITHUB_SHA'],
   arduino_cli='1.3.1',esp32_core='3.3.2',radiolib='7.2.1',builds=records,hardware_validation='NOT TESTED',
   protocol='TF3 USB / TU2 authenticated radio',private_keys_distributed=False,private_binaries_distributed=False,
   existing_tu2_nodes_compatible=True,max_relay_hops=2,rover_id_namespace='1..20',
   simultaneous_capacity='measured airtime admission; physical capacity NOT QUALIFIED',
-  checks='native guard sanitizers; three-rover actual encrypted-role graph; old TU2 relay compatibility')
+  checks='native guard sanitizers; addressed encrypted graph; two-hop rediscovery, node restart, and rover reboot; old TU2 relay compatibility')
  (stage/'BUILD_REPORT.json').write_text(json.dumps(report,indent=2)+'\n')
  (stage/'SHA256SUMS.txt').write_text(''.join(sha(p)+'  '+p.relative_to(stage).as_posix()+'\n' for p in sorted(stage.rglob('*')) if p.is_file()))
  archive=out/(NAME+'.zip')

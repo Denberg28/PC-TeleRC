@@ -50,8 +50,8 @@ struct Seen {uint8_t nonce[12]={};uint32_t at=0;bool valid=false;} seen[64];unsi
 
 // One active RF transaction, independently bounded state for every subscribed rover.
 struct FleetPeer {
- bool active=false,done=false;uint8_t misses=0;uint32_t nextPoll=0,hostAt=0;
- bool served=false;unified::Session session;mesh::Link link;
+ bool active=false,done=false;uint8_t misses=0;uint32_t nextPoll=0,hostAt=0,roverBoot=0;
+ bool served=false,qualifiedOnce=false,monitorOnly=false;unified::Session session;mesh::Link link;
  mission::Frame commands[4],heartbeat;mission::Challenge token;
 };
 FleetPeer peers[20];uint32_t fleetDiscoveryAt=0;bool fleetDiscovered=false;
@@ -88,6 +88,11 @@ bool holdFrame(const mission::Mav&m,uint8_t id){
  return m.id==76&&m.sys==255&&m.comp==190&&p[30]==id&&p[31]==1&&mission::u16(p+28)==176&&mission::real(p)==1&&mission::real(p+4)==4;
 }
 void clearCommands(){for(auto&s:currentPeer().commands)s.clear();currentPeer().heartbeat.clear();mailbox.clear();endpointToken().active=false;}
+void loseRoute(){
+ auto&p=currentPeer();
+ if(p.qualifiedOnce)p.monitorOnly=true;
+ p.link.clear();clearCommands();
+}
 void usbOut(uint8_t id,uint8_t type,const uint8_t*p,size_t n){
  if(!n||n>mission::MAX_MAV)return;uint8_t out[mission::MAX_MAV+8];size_t size=0;
  if(replyProfile==unified::MANUAL){size=telerc::encodeUart(p,n,out);}
@@ -145,23 +150,29 @@ void onPacket(uint8_t*p,size_t n){
  if(ROLE==1){
   if(!waiting||len<50||(!discovering&&secure::route(p)!=queryRoute)||mission::u32(p+16)!=transaction||body[32]!=queryProfile||!baseQuery.consume(body,now)){++rejectCount;return;}
   if(body[37]!=5){status("Incompatible rover; fleet 0.5 required");closePeer(selected);return;}
-  currentPeer().done=true;
   size_t mavLen=body[33];if(len!=50+mavLen||mavLen>mission::MAX_MAV){++rejectCount;return;}
   size_t cursor=0;mission::Mav frames[4];unsigned count=0;
   while(cursor<mavLen&&count<4){auto*q=body+50+cursor;if(mavLen-cursor<2||(q[0]!=0xfe&&q[0]!=0xfd)){++rejectCount;return;}
    size_t frameLen=q[1]+(q[0]==0xfd?12:8);if(frameLen>mavLen-cursor||!frames[count].parse(q,frameLen)||frames[count].sys!=selected||frames[count].comp!=1){++rejectCount;return;}cursor+=frameLen;++count;}
   if(cursor!=mavLen)return;
   const uint32_t rtt=now-baseQuery.at;
-  waiting=false;currentPeer().misses=0;endpointToken().issue(body+16,now);lastOwned=body[35];
+  waiting=false;currentPeer().done=true;currentPeer().misses=0;
+  const uint32_t reportedBoot=mission::u32(body+42);
+  if(currentPeer().roverBoot&&currentPeer().roverBoot!=reportedBoot){
+   currentPeer().roverBoot=reportedBoot;loseRoute();status("Route lost; rover rebooted; reconnect required");return;
+  }
+  currentPeer().roverBoot=reportedBoot;endpointToken().issue(body+16,now);lastOwned=body[35];
   const bool changed=currentPeer().link.observe(secure::route(p),now,rtt);queryRoute=currentPeer().link.path;
   if(changed){currentPeer().link.resetSamples();clearCommands();status("Route learned; qualifying; commands discarded");currentPeer().nextPoll=now+20;return;}
-  if(currentPeer().link.qualified(now)&&!fleetBudget()){
+  if(!currentPeer().link.qualified(now)){currentPeer().nextPoll=now+20;return;}
+  if(!fleetBudget()){
    status("Fleet capacity; measured airtime budget exceeded; reconnect fewer rovers");closePeer(selected);return;
   }
+  currentPeer().qualifiedOnce=true;
   for(unsigned i=0;i<count;++i)usbOut(selected,1,frames[i].bytes,frames[i].n);
   if(replyProfile==unified::MANUAL){char text[100];snprintf(text,sizeof(text),"TELERC_LORA_STATUS_V1,%u,%u,%lu,%lu,%u,%lu",unsigned(body[34]),unsigned(body[35]),(unsigned long)mission::u32(body+38),(unsigned long)mission::u32(body+42),unsigned(body[36]),(unsigned long)mission::u32(body+46));usbOut(selected,2,reinterpret_cast<uint8_t*>(text),strlen(text));}
   const uint32_t maxDataAir=(radio.getTimeOnAir(18+telerc::RADIO_MAX+secure::HEAD+secure::NONCE+secure::TAG+secure::MAC)+999)/1000;
-  if(queryProfile==unified::HEALTH||!currentPeer().link.qualified(now)||(currentPeer().session.profile==unified::MANUAL&&!currentPeer().link.manual(now,maxDataAir))){currentPeer().nextPoll=now+(currentPeer().session.fresh(now)||!currentPeer().link.qualified(now)?20:1000);return;}
+  if(queryProfile==unified::HEALTH||currentPeer().monitorOnly||(currentPeer().session.profile==unified::MANUAL&&!currentPeer().link.manual(now,maxDataAir))){currentPeer().nextPoll=now+(currentPeer().session.fresh(now)?20:1000);return;}
   if(!Serial||!currentPeer().session.fresh(now)){clearCommands();currentPeer().nextPoll=now+100;return;}
   uint8_t down[mission::MAX_PLAIN];size_t used=0;
   if(currentPeer().session.profile==unified::MANUAL){used=mailbox.take(down+18,now);}
@@ -329,8 +340,14 @@ void fleetUsb(){
  }
  auto&v=peers[id-1];mission::Mav frame;
  if(p[3]!=1||!v.active||!running||!frame.parse(body,n)||frame.sys!=255||frame.comp!=190){++rejectCount;return;}
- if(frame.id==0){v.hostAt=millis();v.session.claim(unified::MISSION,id,millis());v.heartbeat.set(body,n,millis());}
- else if(holdFrame(frame,id)){
+ if(frame.id==0){
+  v.hostAt=millis();v.session.claim(unified::MISSION,id,millis());
+  if(!v.monitorOnly&&v.link.qualified(millis()))v.heartbeat.set(body,n,millis());
+ }else if(v.monitorOnly||!v.link.qualified(millis())){
+  ++rejectCount;
+  const char*msg=v.monitorOnly?"Route lost; commands discarded; reconnect required":"Discovering nodes; no control commands";
+  usbOut(id,2,reinterpret_cast<const uint8_t*>(msg),strlen(msg));
+ }else if(holdFrame(frame,id)){
   for(auto&slot:v.commands)slot.clear();
   if(id==selected&&!transmitting&&pending.kind==mission::DATA)pending.n=0;
   v.commands[0].set(body,n,millis());
@@ -365,7 +382,7 @@ void poll(){
  if(waiting){if(uint32_t(now-baseQuery.at)<=timeout)return;waiting=false;baseQuery.active=false;++dropCount;
   if(!currentPeer().link.qualified(now))currentPeer().link.resetSamples();
   if(++currentPeer().misses>=3||discovering){
-   currentPeer().misses=0;currentPeer().link.clear();clearCommands();status("Route lost; commands discarded; reconnect required");
+   currentPeer().misses=0;loseRoute();status("Route lost; commands discarded; reconnect required");
   }
   currentPeer().done=true;return;
  }
@@ -374,11 +391,14 @@ void poll(){
  if(!selected||!currentPeer().active||!roverKey(selected))return;
  const uint32_t maxDataAir=(radio.getTimeOnAir(18+telerc::RADIO_MAX+secure::HEAD+secure::NONCE+secure::TAG+secure::MAC)+999)/1000;
  if(currentPeer().session.fresh(now)&&currentPeer().session.profile==unified::MANUAL&&currentPeer().link.qualified(now)&&!currentPeer().link.manual(now,maxDataAir)){
-  clearCommands();currentPeer().link.clear();status("Route too slow for manual; searching; no control commands");
+  loseRoute();status("Route too slow for manual; searching; no control commands");
  }
- if(!currentPeer().link.fresh(now)){currentPeer().link.clear();if(fleetDiscovered&&uint32_t(now-fleetDiscoveryAt)<mesh::DISCOVERY_MS){currentPeer().done=true;return;}}
+ if(!currentPeer().link.fresh(now)){
+  if(currentPeer().link.known){loseRoute();status("Route lost; commands discarded; reconnect required");}
+  if(fleetDiscovered&&uint32_t(now-fleetDiscoveryAt)<mesh::DISCOVERY_MS){currentPeer().done=true;return;}
+ }
  discovering=!currentPeer().link.known;queryRoute=discovering?mesh::Route{}:currentPeer().link.path;
- queryProfile=(!discovering&&currentPeer().link.qualified(now)&&currentPeer().session.fresh(now)&&
+ queryProfile=(!discovering&&!currentPeer().monitorOnly&&currentPeer().link.qualified(now)&&currentPeer().session.fresh(now)&&
   (currentPeer().session.profile!=unified::MANUAL||currentPeer().link.manual(now,maxDataAir)))?currentPeer().session.profile:unified::HEALTH;
  uint8_t query[17];esp_fill_random(query,16);query[16]=queryProfile;esp_fill_random(&transaction,sizeof(transaction));baseQuery.issue(query,now);
  if(makePacket(mission::SYNC,selected,query,17,queryRoute,discovering,transaction)){
@@ -422,7 +442,7 @@ void display(){
   snprintf(row2,sizeof(row2),"RF %s %.1f MHZ",running?"OK":"OFF",double(FREQUENCY_MHZ));
   snprintf(row3,sizeof(row3),"RX %lu TX %lu",(unsigned long)(rxCount%100000),(unsigned long)(txCount%100000));
   snprintf(row4,sizeof(row4),"REJ %lu DROP %lu",(unsigned long)(rejectCount%100000),(unsigned long)(dropCount%100000));
-  snprintf(row5,sizeof(row5),"%s",ROLE==3?(nodeReplyAt&&uint32_t(now-nodeReplyAt)<7000?"NODE READY":"NODE STANDBY"):ROLE==2?(gate.fresh(now)?(gate.armed?"FC ARMED":"FC DISARMED"):"WAIT FC"):(currentPeer().link.qualified(now)?"ROUTE QUALIFIED":"DISCOVER / QUALIFY"));
+  snprintf(row5,sizeof(row5),"%s",ROLE==3?(nodeReplyAt&&uint32_t(now-nodeReplyAt)<7000?"NODE READY":"NODE STANDBY"):ROLE==2?(gate.fresh(now)?(gate.armed?"FC ARMED":"FC DISARMED"):"WAIT FC"):(currentPeer().link.qualified(now)?(currentPeer().monitorOnly?"MONITOR / REOPEN":"ROUTE QUALIFIED"):"DISCOVER / QUALIFY"));
   const char*rows[]={row0,row1,row2,row3,row4,row5,"BOOT WAKES DISPLAY","NO AUTO ARM"};oled.rows(rows);
  }
  oled.step();digitalWrite(37,running?(uint32_t(now%1000)<(rxCount?80:400)):((now/150)%2));

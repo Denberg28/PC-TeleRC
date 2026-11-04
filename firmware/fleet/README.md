@@ -1,4 +1,4 @@
-# PC TeleRC 1.2.0rc1 — map-only fleet station
+# TeleRC Fleet LoRa 0.5.0rc2
 
 The central map displays genuine GPS positions labelled Rover 1, Rover 2, etc.
 Select a rover to edit its separate mission on the right. Each rover has Connect,
@@ -7,13 +7,14 @@ this Windows build contains no integrated camera controls or video decoder.
 
 ## Matching firmware and migration
 
-Install the included fleet **BASE and ROVER 0.5.0rc1** sketches before using this
-fleet interface. The previous scalable 0.4.0 BASE supports one session and cannot
+This firmware candidate supports **PC TeleRC 1.2.0rc10**. Install the matched
+**BASE, ROVER and NODE 0.5.0rc2** sketches. The Windows TF3 USB and TU2 radio
+protocols retain their existing wire version. The previous scalable 0.4.0 BASE supports one session and cannot
 provide the new concurrent sessions or addressed PC arming. The fleet app rejects
 that BASE, and the fleet BASE rejects older ROVER firmware before admitting work.
 
-The separate private upgrade bundle preserves your existing pairing project,
-frequency, power and all 20 rover identities. Upload its matching BASE once and
+Generate your flashable sketches with `tools/setup_profiles.py` and your saved
+private network project to retain its keys, frequency, power and rover IDs. Upload its matching BASE once and
 its corresponding ROVER sketch to each rover. The FC's SYSID_THISMAV must match
 its rover ID. Existing TU2 0.4.0 relay nodes remain wire-compatible; the node-only
 compatibility graph is tested. The four-BTS7960 PWM converter remains 1.0.5 and
@@ -38,6 +39,18 @@ Never share private Config.h files or NETWORK.private.json.
 7. Disarm: confirm `DISARM ROVER N`. This cancels that rover's pending work,
    requests HOLD, confirms fresh stationary GPS, and sends normal disarm once.
    HOLD remains independently available while another rover's upload is running.
+
+## Automatic radio recovery
+
+After an operator opens a rover, the BASE discovers and qualifies its direct or
+relayed route without any pairing button. Relay nodes listen on boot and forward
+authenticated traffic for the configured network. A lost radio route is rediscovered
+automatically while the PC keeps that subscription alive. Restored telemetry uses a
+monitor-only route: the BASE drops pending work and blocks PC commands and GCS
+heartbeats to that rover until a fresh USB CLOSE/OPEN. A rover radio-board reboot
+also locks command authority, even when the same route returns quickly. Other
+qualified rover links keep their own session and route. In PC TeleRC, click
+**Connect** again after its outage handling closes the session.
 
 Missing ARM/START/DISARM acknowledgments mean UNKNOWN and never trigger an
 automatic retry. Inspect the actual vehicle/RC state. Reconnect and re-upload
@@ -71,10 +84,10 @@ synchronized fleet starts, path deconfliction or automatic fleet coordination.
 
 ## Evidence and rollback
 
-Current Windows regressions, a frozen map-only executable check, native guard
-sanitizers, actual encrypted three-rover graph tests and actual board builds gate
-publication. Graph tests do not model RF collisions, range or electrical behavior.
-Physical fleet capacity, failsafe timing and motor/RC qualification remain pending.
+The firmware build runs native guard sanitizers, actual encrypted fleet graph
+tests and ESP32-S3 board compiles. The graph covers a two-hop route, a restarted
+node, automatic telemetry recovery and a rover reboot with pending commands.
+Physical RF range, fleet capacity and failsafe timing require bench and field checks.
 Keep PC TeleRC 1.1.0rc1 and its matching baseline for rollback. Do not mix BASE /
 ROVER protocols. Public example binaries are RF-OFF; use private matching sketches.
 
