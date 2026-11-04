@@ -1,7 +1,9 @@
 """Publish only the verified Windows build and pinned public firmware baseline."""
+import argparse
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -15,10 +17,19 @@ from release_safety import check_directory
 ROOT = Path(__file__).resolve().parents[1]
 TAG = 'v'+VERSION
 OUT = ROOT/'fleet-release'
+WHEEL_RELEASE = VERSION == '1.2.0rc10'
+REFERENCE_ASSETS = {
+    'MANUAL-WHEEL.md': 'docs/MANUAL-WHEEL.md',
+    'ELRS.md': 'docs/ELRS.md',
+} if WHEEL_RELEASE else {
+    'FEATURE-REVIEW.md': 'docs/FEATURE-REVIEW-rc9.md',
+    'DARK-UI.png': 'docs/ui/dark-ui-rc8.png',
+    'APP-ICON.png': 'src/pctelerc/assets/telerc.png',
+}
 REQUIRED = {f'PC-TeleRC-portable-v{VERSION}.zip', f'PC-TeleRC-Setup-v{VERSION}.exe',
     f'PC-TeleRC-Mission-v{VERSION}-source.zip', NAME, 'README.md',
-    'FIRMWARE-COMPATIBILITY.md', 'FEATURE-REVIEW.md', 'DARK-UI.png', 'APP-ICON.png',
-    'RELEASE_STATUS.json', 'test-evidence.zip', 'SHA256SUMS.txt'}
+    'FIRMWARE-COMPATIBILITY.md', 'RELEASE_STATUS.json', 'test-evidence.zip',
+    'SHA256SUMS.txt', *REFERENCE_ASSETS}
 
 def sha(path):
     with Path(path).open('rb') as f:
@@ -60,9 +71,9 @@ def validate(folder, commit):
 def gh(*args):
     return subprocess.check_output(['gh', *args], text=True)
 
-def main():
-    commit = os.environ['GITHUB_SHA']
-    repo = os.environ['GITHUB_REPOSITORY']
+def stage(commit):
+    if not re.fullmatch(r'[a-f0-9]{40}', commit):
+        raise ValueError('Exact candidate source commit required')
     OUT.mkdir()
     for name in (f'PC-TeleRC-portable-v{VERSION}.zip',f'PC-TeleRC-Setup-v{VERSION}.exe',f'PC-TeleRC-Mission-v{VERSION}-source.zip'):
         shutil.copyfile(ROOT/'incoming'/name, OUT/name)
@@ -70,9 +81,8 @@ def main():
     firmware_sha = verify_firmware(OUT/NAME, FIRMWARE_COMMIT)
     shutil.copyfile(ROOT/f'docs/releases/v{VERSION}.md', OUT/'README.md')
     shutil.copyfile(ROOT/'docs/FLEET-STATION.md', OUT/'FIRMWARE-COMPATIBILITY.md')
-    shutil.copyfile(ROOT/'docs/FEATURE-REVIEW-rc9.md', OUT/'FEATURE-REVIEW.md')
-    shutil.copyfile(ROOT/'docs/ui/dark-ui-rc8.png', OUT/'DARK-UI.png')
-    shutil.copyfile(ROOT/'src/pctelerc/assets/telerc.png', OUT/'APP-ICON.png')
+    for filename, source in REFERENCE_ASSETS.items():
+        shutil.copyfile(ROOT/source, OUT/filename)
     with zipfile.ZipFile(OUT/'test-evidence.zip','w',zipfile.ZIP_DEFLATED) as z:
         for name in ('frozen-ui-check.json','windows-tests.xml','frozen-stdout.txt','frozen-stderr.txt'):
             z.write(ROOT/'incoming'/name, name)
@@ -83,11 +93,26 @@ def main():
         mission_rover_ids='1..20; measured radio capacity admission',normal_pc_arm=True),indent=2)+'\n')
     (OUT/'SHA256SUMS.txt').write_text(''.join(sha(p)+'  '+p.name+'\n' for p in sorted(OUT.iterdir())))
     validate(OUT, commit)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--source-commit', default=os.environ.get('GITHUB_SHA', ''))
+    parser.add_argument('--stage-only', action='store_true')
+    args = parser.parse_args()
+    commit = args.source_commit
+    stage(commit)
+    if args.stage_only:
+        print('Verified staged release:', OUT)
+        return
+
+    repo = os.environ['GITHUB_REPOSITORY']
     releases = json.loads(gh('api',f'repos/{repo}/releases?per_page=100'))
     if any(r['tag_name']==TAG for r in releases):
         raise ValueError('Refusing to replace an existing release')
+    title = 'Manual wheel and ELRS takeover' if WHEEL_RELEASE else 'Route recovery and BASE reliability'
     gh('release','create',TAG,'--repo',repo,'--target',commit,'--draft','--prerelease','--latest=false',
-       '--title',f'PC TeleRC v{VERSION} — Route recovery and BASE reliability','--notes-file',str(OUT/'README.md'),
+       '--title',f'PC TeleRC v{VERSION} — {title}','--notes-file',str(OUT/'README.md'),
        *[str(p) for p in sorted(OUT.iterdir())])
     release = next(r for r in json.loads(gh('api',f'repos/{repo}/releases?per_page=100')) if r['tag_name']==TAG)
     expected = {p.name:sha(p) for p in OUT.iterdir()}
