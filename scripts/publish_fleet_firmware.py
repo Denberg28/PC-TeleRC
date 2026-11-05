@@ -6,6 +6,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import time
 import zipfile
 
 from fleet_release_support import sha, verify_firmware
@@ -56,23 +57,33 @@ def stage():
     return folder
 
 
+def find_release(repo):
+    releases = json.loads(gh("api", f"repos/{repo}/releases?per_page=100"))
+    return next((r for r in releases if r["tag_name"] == TAG), None)
+
+
 def main():
     repo = os.environ["GITHUB_REPOSITORY"]
-    releases = json.loads(gh("api", f"repos/{repo}/releases?per_page=100"))
-    if any(r["tag_name"] == TAG for r in releases):
-        raise ValueError("Refusing to replace an existing firmware release")
     folder = stage()
-    gh(
-        "release", "create", TAG, "--repo", repo, "--target", COMMIT,
-        "--draft", "--prerelease", "--latest=false",
-        "--title", "TeleRC Fleet LoRa v0.5.0rc2 — Automatic route recovery",
-        "--notes-file", str(folder / "README.md"),
-        *[str(p) for p in sorted(folder.iterdir())],
-    )
-    release = next(
-        r for r in json.loads(gh("api", f"repos/{repo}/releases?per_page=100"))
-        if r["tag_name"] == TAG
-    )
+    release = find_release(repo)
+    if release is None:
+        gh(
+            "release", "create", TAG, "--repo", repo, "--target", COMMIT,
+            "--draft", "--prerelease", "--latest=false",
+            "--title", "TeleRC Fleet LoRa v0.5.0rc2 — Automatic route recovery",
+            "--notes-file", str(folder / "README.md"),
+            *[str(p) for p in sorted(folder.iterdir())],
+        )
+        # GitHub's list endpoint can lag behind successful creation.
+        for attempt in range(10):
+            release = find_release(repo)
+            if release is not None:
+                break
+            time.sleep(2)
+        if release is None:
+            raise RuntimeError("Draft uploaded but not visible yet. Rerun to finish verification.")
+    if not release["draft"]:
+        raise ValueError("Refusing to replace an existing published firmware release")
     expected = {p.name: sha(p) for p in folder.iterdir()}
     if (not release["draft"] or release["target_commitish"] != COMMIT
             or len(release["assets"]) != len(expected)
