@@ -1,0 +1,38 @@
+name: Publish verified fleet firmware v0.5.0rc2
+on:
+  push:
+    branches: [release/fleet-firmware-v0.5.0rc2]
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: publish-fleet-firmware-rc2
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - name: Verify the successful firmware build identity
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/41931747560" | jq -e \
+            --arg repo "$GITHUB_REPOSITORY" \
+            '.head_sha == "05046eb954d3dcef90b7218d133c934e51ae275d" and
+             .head_repository.full_name == $repo and
+             .path == ".github/workflows/fleet-auto-reconnect-rc2.yml" and
+             .conclusion == "success"'
+      - uses: actions/download-artifact@v4
+        with:
+          name: TeleRC-Fleet-LoRa-v0.5.0rc2
+          path: incoming
+          run-id: '41931747560'
+          github-token: ${{ github.token }}
+      - name: Sanitize, verify downloaded draft assets, and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/publish_fleet_firmware.py

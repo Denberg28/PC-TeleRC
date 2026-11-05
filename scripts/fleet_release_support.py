@@ -12,12 +12,12 @@ FIRMWARE_COMMIT='6ba272867165eee31e21792ea259fce7225579f7'
 def sha(path):
  with Path(path).open('rb') as stream:return hashlib.file_digest(stream,'sha256').hexdigest()
 
-def verify_firmware(path,commit):
+def verify_firmware(path,commit,*,name=FW_NAME,version='0.5.0rc1'):
  check_archive(path)
  with zipfile.ZipFile(path) as z:
-  prefix=FW_NAME[:-4]+'/'
+  prefix=name[:-4]+'/'
   report=json.loads(z.read(prefix+'BUILD_REPORT.json'))
-  if report['source_commit']!=commit or report['version']!='0.5.0rc1' or len(report['builds'])!=11 or any(b['result']!='PASS' for b in report['builds']):raise ValueError('Fleet board qualification mismatch')
+  if report['source_commit']!=commit or report['version']!=version or len(report['builds'])!=11 or any(b['result']!='PASS' for b in report['builds']):raise ValueError('Fleet board qualification mismatch')
   expected={('public','TeleRCFleet_'+r) for r in ('BASE','ROVER_001','NODE_1','NODE_3','NODE_200')} | {('private-test','TeleRCFleet_'+r) for r in ('BASE','ROVER_001','ROVER_003','ROVER_020','NODE_200')} | {('converter','TeleRC_4x_BTS7960_PWM_GlitchFilter')}
   if {(b['profile'],b['role']) for b in report['builds']}!=expected:raise ValueError('Fleet role build matrix mismatch')
   for build in report['builds']:
