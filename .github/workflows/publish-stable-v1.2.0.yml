@@ -1,0 +1,65 @@
+name: Publish verified PC TeleRC v1.2.0 stable
+on:
+  push:
+    branches: [release/stable-v1.2.0]
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: publish-stable-v1.2.0
+  cancel-in-progress: false
+env:
+  CANDIDATE_COMMIT: fdb72227bd611e9d25e73ed135da511f5f0a21c9
+  CANDIDATE_RUN: '51681747663'
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.CANDIDATE_COMMIT }}
+          path: candidate-source
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - name: Check the successful source-matched candidate run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CANDIDATE_RUN" | jq -e \
+            --arg sha "$CANDIDATE_COMMIT" --arg repo "$GITHUB_REPOSITORY" \
+            '.head_sha == $sha and .head_repository.full_name == $repo and
+             .path == ".github/workflows/stable-v1.2.0-candidate.yml" and .conclusion == "success"'
+      - uses: actions/download-artifact@v4
+        with:
+          name: PC-TeleRC-v1.2.0-Windows-candidate
+          path: windows
+          run-id: ${{ env.CANDIDATE_RUN }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: stable-v1.2.0-Windows-test-evidence
+          path: incoming
+          run-id: ${{ env.CANDIDATE_RUN }}
+          github-token: ${{ github.token }}
+      - name: Stage verified binaries, firmware, and source
+        run: |
+          cp windows/installer-dist/PC-TeleRC-Setup-v1.2.0.exe incoming/
+          cp windows/release-dist/PC-TeleRC-portable-v1.2.0.zip incoming/
+          (
+            cd incoming
+            sha256sum -c <<'CHECKSUMS'
+          5822d83d3dc9866e36fdd5aa5f1ea1abe5334568a1bb4a28b461ed69f5ff994f  PC-TeleRC-Setup-v1.2.0.exe
+          4a2f16fed42aef3d378b528570ce79ad02bde3caaf8c29fa274d7a43d982eda0  PC-TeleRC-portable-v1.2.0.zip
+          CHECKSUMS
+            unzip -p PC-TeleRC-portable-v1.2.0.zip Fleet-firmware/TeleRC-Fleet-LoRa-v0.5.0rc1.zip > TeleRC-Fleet-LoRa-v0.5.0rc1.zip
+            echo '2c674f7278220a12287550532fa5a8b274455fc227c93e7042d9a42ed64a4751  TeleRC-Fleet-LoRa-v0.5.0rc1.zip' | sha256sum -c
+          )
+          python candidate-source/scripts/package_mission_release.py --source-commit "$CANDIDATE_COMMIT"
+          cp candidate-source/release-dist/PC-TeleRC-Mission-v1.2.0-source.zip incoming/
+      - name: Publish after sanitation and verification of downloaded draft assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/publish_fleet.py --source-commit "$CANDIDATE_COMMIT"
