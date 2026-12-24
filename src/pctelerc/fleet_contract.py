@@ -13,3 +13,4 @@ FROZEN_CHECKS |= frozenset('compact_dark_theme rover_icon_resolutions theme_asse
 FROZEN_CHECKS |= frozenset('unreadable_draft_retained draft_recovery_copy recovery_no_authority base_preference_failure_consistent'.split())
 
 FROZEN_CHECKS |= frozenset(('manual_wheel_opens_offline', 'manual_wheel_blocks_open_base', 'manual_wheel_retries_failed_link'))
+FROZEN_CHECKS |= frozenset(('clean_button_labels', 'wheel_dialog_tuning_and_readiness'))

@@ -4,34 +4,27 @@ Mission-planning base build: **v1.2.0rc6**, designated 25 October 2026.
 Start future mission work from `baseline/mission-planning-v1.2.0rc6`.
 See the [baseline setup and version lock](docs/MISSION-PLANNING-BASELINE.md).
 
-Current release candidate: **1.2.0rc9**, with unchanged fleet BASE/ROVER **0.5.0rc1**
-and PWM converter **1.0.5**. Compact dark panels retain the minimal Segoe UI type,
-map-first layout and expandable settings. The new icon depicts a radio-connected rover.
+Current release candidate: **1.2.0rc11**, with unchanged fleet BASE/ROVER **0.5.0rc1**
+and PWM converter **1.0.5**. Streamlined dark fleet station with simplified
+operator copy, readable mission reviews/snapshots, map HUD polish, and an
+upgraded **Manual wheel** workspace with inline COM refresh, live PWM, readiness
+feedback, and collapsible wheel tuning.
 
-[Download v1.2.0rc9](https://github.com/Denberg28/PC-TeleRC/releases/tag/v1.2.0rc9) ·
-[Release notes](docs/releases/v1.2.0rc9.md) · [Feature review](docs/FEATURE-REVIEW-rc9.md) ·
+[Download v1.2.0rc11](https://github.com/Denberg28/PC-TeleRC/releases/tag/v1.2.0rc11) ·
+[Release notes](docs/releases/v1.2.0rc11.md) · [Manual wheel setup](docs/MANUAL-WHEEL.md) ·
 [Fleet setup and limits](docs/FLEET-STATION.md)
 
 The shipped Windows app supports per-rover planning, Connect, verified Upload,
-normal Arm, one-shot Mission start, Disarm, HOLD and modeless read-only Load from FC.
-Route import/export, Undo/Redo, planned home/arrival holds, raster MBTiles and
-fresh/stale GPS labels remain available. The Online tiles choice is now saved.
-Unreadable drafts remain intact until edited; a recovery copy preserves original bytes
-before saving a replacement. A USB preference-save failure keeps the opened BASE
-visible and closable. Earlier rc8, rc7 and rc6 downloads remain available for rollback. Physical RF, stopping,
-RC takeover and auxiliary OFF qualification remain pending; this is a prerelease.
-
-## Manual wheel and ELRS takeover
-
-The v1.2.0rc10 development candidate adds **Manual wheel** to the fleet window. Close the fleet
-BASE first, open the manual workspace, select a Windows USB steering wheel and
-calibrate its pedals. It supports one rover over TeleRC Wi-Fi, a matching manual
-LoRa BASE, or compatible ELRS USB MAVLink. Use the **CH6 permission** option with
-a directly connected ELRS receiver on a Wi-Fi or ELRS USB MAVLink setup.
+normal Arm, one-shot Mission start, Disarm, HOLD, modeless read-only Load from FC,
+and single-rover **Manual wheel** driving over TeleRC Wi-Fi, manual LoRa, or
+compatible ELRS USB MAVLink (with optional physical CH6 takeover interlock).
+Route import/export, Undo/Redo, planned home/arrival holds, raster MBTiles,
+draft recovery, and fresh/stale GPS labels are retained. Earlier rc10, rc9, rc8,
+rc7, and rc6 downloads remain available for rollback. Physical RF, stopping, RC
+takeover, and auxiliary OFF qualification remain pending; this is a prerelease.
 
 See [wheel and handset setup](docs/MANUAL-WHEEL.md) for ArduRover switch mapping,
-link compatibility and the restrained bench test. The published v1.2.0rc9
-download above predates the manual workspace.
+link compatibility, and restrained bench checks.
 
 The sections below document earlier desktop releases, including their camera and
 keyboard interfaces.

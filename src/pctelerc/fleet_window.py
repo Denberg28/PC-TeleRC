@@ -62,7 +62,7 @@ class FleetWindow(QMainWindow):
         self.remove_button.setToolTip('Remove the selected disconnected rover; keep its saved route')
         self.remove_button.clicked.connect(lambda:self.remove_rover(self.selected))
         layout.addWidget(header)
-        self.status = QLabel('Offline · plan missions, then connect each rover deliberately')
+        self.status = QLabel('Offline · plan routes, then open BASE to connect')
         self.status.setObjectName('Muted');self.status.setWordWrap(True)
         split = QSplitter(Qt.Orientation.Horizontal);layout.addWidget(split,1)
         self.split = split
@@ -87,20 +87,20 @@ class FleetWindow(QMainWindow):
         roster_panel.setMinimumWidth(280);split.addWidget(roster_panel)
         center = QFrame();center.setObjectName('Panel')
         center_layout = QVBoxLayout(center);center_layout.setContentsMargins(12,12,12,12);center_layout.setSpacing(8)
-        tools = QHBoxLayout()
+        tools = QHBoxLayout();tools.setSpacing(6)
         map_title=QLabel('Fleet map');map_title.setObjectName('SectionTitle');tools.addWidget(map_title);tools.addStretch()
-        for label,callback in [('Fit fleet',lambda:self.map.fit_fleet()),('Follow',self.follow_selected)]:
-            b=QPushButton(label);b.clicked.connect(callback);tools.addWidget(b)
+        for label,tip,callback in [('Fit','Fit all rovers in view',lambda:self.map.fit_fleet()),('Follow','Center map on selected rover',self.follow_selected)]:
+            b=QPushButton(label);b.setToolTip(tip);b.clicked.connect(callback);tools.addWidget(b)
+        for text,step in (('−',-1),('+',1)):
+            button=QPushButton(text);button.setFixedWidth(30)
+            button.setAccessibleName('Zoom out' if step<0 else 'Zoom in')
+            button.clicked.connect(lambda _checked=False,s=step:self.map.zoom(s));tools.addWidget(button)
         center_layout.addLayout(tools)
-        source_tools = QHBoxLayout()
+        source_tools = QHBoxLayout();source_tools.setSpacing(8)
         offline_button = QPushButton('Offline map');offline_button.clicked.connect(self.open_offline_map)
         source_tools.addWidget(offline_button)
         self.online = QCheckBox('Online tiles');self.online.setChecked(self.settings.map_online)
         source_tools.addWidget(self.online);source_tools.addStretch()
-        for text,step in (('−',-1),('+',1)):
-            button=QPushButton(text);button.setFixedWidth(32)
-            button.setAccessibleName('Zoom out' if step<0 else 'Zoom in')
-            button.clicked.connect(lambda _checked=False,s=step:self.map.zoom(s));source_tools.addWidget(button)
         center_layout.addLayout(source_tools)
         self.map = FleetMap();self.map.set_online(self.settings.map_online)
         self.map.setMinimumWidth(280)
@@ -112,7 +112,7 @@ class FleetWindow(QMainWindow):
         self.map.route_action.connect(self.map_action)
         self.map.route_moved.connect(lambda i,lat,lon:self.panels[self.selected].move_map_point(i,lat,lon))
         self.map.route_inserted.connect(lambda i,lat,lon:self.panels[self.selected].move_map_point(i,lat,lon,insert=True))
-        hint = QLabel('Click to plan · Drag a point to move · Drag a line to insert')
+        hint = QLabel('Click to add · Drag point or line to edit')
         hint.setWordWrap(True);hint.setObjectName('Muted')
         center_layout.addWidget(hint)
         center_layout.addWidget(self.map,1);split.addWidget(center)
@@ -161,7 +161,7 @@ class FleetWindow(QMainWindow):
         card = QFrame(self.roster.widget());card.setObjectName('RoverCard');box=QVBoxLayout(card)
         box.setContentsMargins(8,8,8,8);box.setSpacing(5)
         select = QPushButton(f'Rover {rover}');select.setObjectName('RoverSelect');select.clicked.connect(lambda:self.select_rover(rover));box.addWidget(select)
-        state = QLabel('Offline · no telemetry');state.setWordWrap(True);state.setObjectName('Muted')
+        state = QLabel('Offline');state.setWordWrap(True);state.setObjectName('Muted')
         state.setMinimumHeight(24);box.addWidget(state)
         buttons=QGridLayout();buttons.setSpacing(5)
         connect,arm,start,disarm = [QPushButton(t,card) for t in ('Connect','Arm','Mission start','Disarm')]
@@ -176,7 +176,7 @@ class FleetWindow(QMainWindow):
             b.setMinimumWidth(max(b.fontMetrics().horizontalAdvance(text) for text in labels)+18)
             buttons.addWidget(b,index//2,index%2)
         box.addLayout(buttons)
-        hold=QPushButton('HOLD');hold.setToolTip('Request HOLD for this rover; await fresh FC confirmation')
+        hold=QPushButton('HOLD');hold.setToolTip('Request HOLD for this rover')
         hold.setObjectName('Hold');hold.clicked.connect(lambda:panel._hold());box.addWidget(hold)
         self.cards[rover]=dict(frame=card,select=select,state=state,connect=connect,arm=arm,start=start,disarm=disarm,hold=hold)
         self.roster_layout.insertWidget(self.roster_layout.count()-1,card)
@@ -234,7 +234,7 @@ class FleetWindow(QMainWindow):
         if self.selected == rover:
             self.select_rover(min(self.panels, key=lambda i:abs(i-rover)))
         self.save_roster();self.tick()
-        self.status.setText(f'Rover {rover} removed · saved route retained')
+        self.status.setText(f'Rover {rover} removed · saved route kept')
         return True
 
     def select_rover(self,rover):
@@ -252,7 +252,7 @@ class FleetWindow(QMainWindow):
 
     def open_wheel(self):
         if self.hub is not None or any(panel.service.running for panel in self.panels.values()):
-            self.status.setText('Close the fleet BASE and rover sessions before opening Manual wheel')
+            self.status.setText('Close the fleet BASE before opening Manual wheel')
             return
         from .wheel_dialog import WheelDialog
         dialog = WheelDialog(self)
@@ -263,22 +263,22 @@ class FleetWindow(QMainWindow):
         if self.hub is not None:
             self.close_base();return
         try:
-            if not self.port.currentText().strip():raise ValueError('Select the fleet BASE native USB COM port')
+            if not self.port.currentText().strip():raise ValueError('Select the BASE USB COM port')
             self.hub=self.hub_factory(self.port.currentText().strip())
             for panel in self.panels.values():panel.service.operation_gate=self.hub.operation
             self.base_button.setText('Close BASE');self.port.setEnabled(False);self.refresh.setEnabled(False)
-            self.status.setText('Fleet BASE ready · connect rovers individually · measured radio capacity applies')
+            self.status.setText('BASE open · connect rovers individually')
         except Exception as exc:self.status.setText(str(exc))
         else:
             self.settings.lora_port=self.port.currentText().strip()
             try:save_settings(self.settings)
-            except OSError:self.status.setText('Fleet BASE ready · USB port preference could not be saved')
+            except OSError:self.status.setText('BASE open · USB port could not be saved')
 
     def close_base(self):
         if self.hub is not None:self.hub.close()
         for panel in self.panels.values():panel._disconnect()
         self.hub=None;self.base_button.setText('Open BASE');self.port.setEnabled(True);self.refresh.setEnabled(True)
-        self.status.setText('BASE closed · rover state unknown; configured FC loss policies apply')
+        self.status.setText('BASE closed · FC failsafe policies apply')
 
     def connect_rover(self,rover):
         self.select_rover(rover);panel=self.panels[rover]
@@ -296,16 +296,18 @@ class FleetWindow(QMainWindow):
     def confirm_action(self,rover,action):
         self.select_rover(rover);panel=self.panels[rover]
         dialog=QDialog(self);dialog.setWindowTitle(f'{action.upper()} · Rover {rover}')
-        layout=QVBoxLayout(dialog)
+        dialog.setMinimumWidth(380)
+        layout=QVBoxLayout(dialog);layout.setContentsMargins(18,16,18,16);layout.setSpacing(10)
         phrase=f'{action.upper()} ROVER {rover}'
-        label=QLabel(('Requests HOLD, verifies stationary GPS and the uploaded mission, then normal FC arming.' if action=='arm'
-            else 'Requests HOLD, waits for stationary GPS, then sends normal disarm.')+f'\nType {phrase}')
+        label=QLabel((f'Checks HOLD, stationary GPS, and verified route, then arms Rover {rover}.' if action=='arm'
+            else f'Requests HOLD, waits for stationary GPS, then disarms Rover {rover}.')+f'\nType {phrase} to confirm:')
         label.setWordWrap(True);layout.addWidget(label)
         confirm=QLineEdit();confirm.setObjectName('fleetConfirmation');layout.addWidget(confirm)
         buttons=QDialogButtonBox(QDialogButtonBox.StandardButton.Ok|QDialogButtonBox.StandardButton.Cancel)
-        buttons.button(QDialogButtonBox.StandardButton.Ok).setText(action.capitalize())
-        buttons.button(QDialogButtonBox.StandardButton.Ok).setEnabled(False)
-        confirm.textChanged.connect(lambda text:buttons.button(QDialogButtonBox.StandardButton.Ok).setEnabled(text==phrase))
+        ok_btn=buttons.button(QDialogButtonBox.StandardButton.Ok)
+        ok_btn.setText(action.capitalize());ok_btn.setObjectName('Primary' if action=='arm' else 'Danger')
+        ok_btn.setEnabled(False)
+        confirm.textChanged.connect(lambda text:ok_btn.setEnabled(text==phrase))
         buttons.accepted.connect(dialog.accept);buttons.rejected.connect(dialog.reject);layout.addWidget(buttons)
         if dialog.exec()!=QDialog.DialogCode.Accepted or confirm.text()!=phrase:return
         try:
@@ -360,7 +362,7 @@ class FleetWindow(QMainWindow):
                 self.map.observe(rover,replace(s,running=False,state=LinkState.STALE))
             age=f' · HB {now-s.last_heartbeat:.1f}s' if s.last_heartbeat else ''
             card['state'].setText((f'{"ARMED" if s.armed else "Disarmed"} · {s.mode}{age}' if fresh
-                else 'Stale · last-known state' if s.last_heartbeat else panel.service.phase))
+                else 'Stale · last known' if s.last_heartbeat else panel.service.phase))
             if fresh and self.map.fresh(rover) and s.speed is not None:
                 card['state'].setText(card['state'].text()+f' · {s.speed:.2f} m/s')
             card['state'].setToolTip(panel.service.phase)

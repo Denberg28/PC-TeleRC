@@ -17,7 +17,7 @@ from release_safety import check_directory
 ROOT = Path(__file__).resolve().parents[1]
 TAG = 'v'+VERSION
 OUT = ROOT/'fleet-release'
-WHEEL_RELEASE = VERSION == '1.2.0rc10'
+WHEEL_RELEASE = VERSION in ('1.2.0rc10', '1.2.0rc11')
 REFERENCE_ASSETS = {
     'MANUAL-WHEEL.md': 'docs/MANUAL-WHEEL.md',
     'ELRS.md': 'docs/ELRS.md',
@@ -110,7 +110,9 @@ def main():
     releases = json.loads(gh('api',f'repos/{repo}/releases?per_page=100'))
     if any(r['tag_name']==TAG for r in releases):
         raise ValueError('Refusing to replace an existing release')
-    title = 'Manual wheel and ELRS takeover' if WHEEL_RELEASE else 'Route recovery and BASE reliability'
+    title = ('Streamlined UI and manual wheel workspace' if VERSION == '1.2.0rc11'
+             else 'Manual wheel and ELRS takeover' if WHEEL_RELEASE
+             else 'Route recovery and BASE reliability')
     gh('release','create',TAG,'--repo',repo,'--target',commit,'--draft','--prerelease','--latest=false',
        '--title',f'PC TeleRC v{VERSION} — {title}','--notes-file',str(OUT/'README.md'),
        *[str(p) for p in sorted(OUT.iterdir())])

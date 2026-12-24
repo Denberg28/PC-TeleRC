@@ -13,8 +13,11 @@ QLabel#Brand { font-size:20px; font-weight:600; }
 QDialog { background:#151e2a; }
 QLabel#SectionTitle { font-size:15px; font-weight:600; }
 QLabel#Muted { color:#a4b2c4; }
+QLabel#Good { color:#64d98b; font-weight:600; }
 QLabel#Warn { color:#e9bd74; }
+QLabel#Bad { color:#ff7b7b; font-weight:600; }
 QFrame#Panel { border:1px solid #2a3545; border-radius:10px; }
+QFrame#SubPanel { background:#101924; border:1px solid #243143; border-radius:8px; }
 QFrame#RoverCard { border:1px solid #2a3545; border-radius:8px; }
 QFrame#RoverCard[selected="true"] { border:1px solid #607b94; background:#1b2b3b; }
 QPushButton,QComboBox,QSpinBox,QDoubleSpinBox,QLineEdit {
@@ -45,6 +48,11 @@ QComboBox QAbstractItemView { background:#192534; color:#e8eef6; selection-backg
 QCheckBox { background:transparent; spacing:7px; min-height:22px; }
 QCheckBox::indicator { width:14px; height:14px; border:1px solid #607b94; border-radius:3px; background:#101924; }
 QCheckBox::indicator:checked { background:#267773; border-color:#71cfc5; }
+QSlider::groove:horizontal { height:4px; background:#2a3545; border-radius:2px; }
+QSlider::sub-page:horizontal { background:#3b9991; border-radius:2px; }
+QSlider::handle:horizontal { width:14px; height:14px; margin:-5px 0; border-radius:7px;
+ background:#71cfc5; border:1px solid #151e2a; }
+QSlider::handle:horizontal:disabled { background:#4a5a6e; }
 QScrollArea,QStackedWidget { border:0; background:transparent; }
 QScrollArea > QWidget > QWidget { background:transparent; }
 QScrollBar:vertical { background:#0d131c; width:8px; margin:0; }

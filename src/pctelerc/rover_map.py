@@ -46,6 +46,7 @@ class RoverMap(QWidget):
     MAP_BACKGROUND = "#182330"
     MAP_TEXT = "#ffffff"
     MAP_CHROME = "#0a1018"
+    SHOW_SINGLE_STATUS = True
     TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
     CACHE_SECONDS = 7 * 24 * 3600
     DRAG_THRESHOLD = 5
@@ -421,12 +422,13 @@ class RoverMap(QWidget):
             else:
                 painter.drawPath(rover)
             painter.restore()
-        status = "GPS live" if fresh else "GPS stale" if self._last_position else "Waiting for GPS"
-        if self._offline_map or not self._online:
-            status += " · offline"
-        # Shadowed text, leaving the map visible behind its status.
-        painter.setPen(QColor("#10151c")); painter.drawText(9,17,status)
-        painter.setPen(QColor(self.MAP_TEXT)); painter.drawText(8,16,status)
+        if self.SHOW_SINGLE_STATUS:
+            status = "GPS live" if fresh else "GPS stale" if self._last_position else "Waiting for GPS"
+            if self._offline_map or not self._online:
+                status += " · offline"
+            # Shadowed text, leaving the map visible behind its status.
+            painter.setPen(QColor("#10151c")); painter.drawText(9,17,status)
+            painter.setPen(QColor(self.MAP_TEXT)); painter.drawText(8,16,status)
         if not visible_tiles:
             message = ("Loading map…" if self._pending else "Map unavailable · retrying") if self._online and not self._offline_map else "No offline coverage"
             painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, message)

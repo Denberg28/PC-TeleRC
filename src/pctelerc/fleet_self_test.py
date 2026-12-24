@@ -258,6 +258,10 @@ def run(report_path):
    finally:
     window.hub_factory=forbidden;ui.save_settings=lambda *_:None
    from . import wheel_dialog
+   import re
+   from PySide6.QtWidgets import QPushButton
+   single_amp=re.compile(r'(?<!&)&(?!&)')
+   window_buttons_clean=all(not single_amp.search(b.text()) for b in window.findChildren(QPushButton))
    # Exercise the packaged entry point without starting the wheel worker or opening a link.
    dialog_type=wheel_dialog.WheelDialog
    wheel_dialog.WheelDialog=lambda parent:dialog_type(parent,start_services=False)
@@ -268,6 +272,12 @@ def run(report_path):
                   and not dialog.control.isEnabled() and not dialog.arm.isEnabled()
                   and not dialog.disarm.isEnabled())
     if isinstance(dialog,dialog_type):
+     dialog_buttons_clean=all(not single_amp.search(b.text()) for b in dialog.findChildren(QPushButton))
+     checks['clean_button_labels']=window_buttons_clean and dialog_buttons_clean
+     dialog.tuning_toggle.click();app.processEvents()
+     tuning_ok=dialog.tuning_panel.isVisible() and bool(dialog.readiness_status.text())
+     dialog.tuning_toggle.click();app.processEvents()
+     checks['wheel_dialog_tuning_and_readiness']=tuning_ok and not dialog.tuning_panel.isVisible() and not dialog.mav.snapshot().running
      dialog._connected=True  # A link worker exited before the next UI refresh.
      dialog._refresh()
      checks['manual_wheel_retries_failed_link']=dialog.connection.text()=='Connect' and dialog.setup.isEnabled()

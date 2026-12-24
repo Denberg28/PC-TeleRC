@@ -16,6 +16,7 @@ class FleetMap(RouteEditor, MissionMap):
     MAP_BACKGROUND = '#101924'
     MAP_TEXT = '#a4b2c4'
     MAP_CHROME = '#151e2a'
+    SHOW_SINGLE_STATUS = False
     COLORS = ('#71cfc5','#79b9f5','#e5c06e','#bca0f5','#f59cb7','#63d3e0','#f4ae79')
 
     def __init__(self, parent=None):
@@ -145,6 +146,11 @@ class FleetMap(RouteEditor, MissionMap):
             painter.drawRoundedRect(badge,4,4)
             painter.setPen(color);painter.drawText(QPointF(x,y),label)
         live = sum(self.fresh(rover) for rover in self.positions)
-        painter.fillRect(QRectF(0,0,min(self.width(),300),28),QColor('#192534'))
+        stale = len(self.positions) - live
+        summary = f'{live} GPS live' + (f' · {stale} stale' if stale else '') + f' · Rover {self.selected_rover}'
+        pill_w = min(self.width() - 16, painter.fontMetrics().horizontalAdvance(summary) + 18)
+        painter.setPen(QPen(QColor('#2a3545'), 1))
+        painter.setBrush(QColor('#192534'))
+        painter.drawRoundedRect(QRectF(8, 8, pill_w, 24), 6, 6)
         painter.setPen(QColor('#a4b2c4'))
-        painter.drawText(8,18,f'{live} GPS live · {len(self.positions)-live} stale · Rover {self.selected_rover} plan')
+        painter.drawText(17, 24, summary)

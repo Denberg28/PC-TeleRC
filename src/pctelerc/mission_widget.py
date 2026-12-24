@@ -42,7 +42,7 @@ from .lora_setup_widget import refresh_ports
 from .config import data_dir
 from .fleet import draft_path as fleet_draft_path
 from .route_draft import decode as decode_draft, MAX_BYTES
-from .stored_mission_view import StoredMissionView
+from .stored_mission_view import StoredMissionView, format_mission_row
 
 
 class MissionMap(RoverMap):
@@ -139,27 +139,28 @@ class MissionDialog(QDialog):
         if embedded:
             root.setContentsMargins(0, 0, 0, 0)
             root.setSpacing(6)
-        toolbar = QHBoxLayout()
-        toolbar.addWidget(QLabel("Route tools" if embedded else "Plan · Connect · Upload · Arm · Start"), 1)
         self.plan_toggle = QPushButton("Hide plan")
         self.plan_toggle.setCheckable(True)
         self.plan_toggle.setChecked(True)
         self.help_toggle = QPushButton("Help")
         self.help_toggle.setCheckable(True)
-        toolbar.addWidget(self.plan_toggle)
-        toolbar.addWidget(self.help_toggle)
-        root.addLayout(toolbar)
-        self.import_btn = QPushButton("Import route")
-        self.export_btn = QPushButton("Export route")
-        self.import_btn.setToolTip("Restore an editable TeleRC plan or import read-only QGC WPL")
-        self.export_btn.setToolTip("Save an editable TeleRC plan, or QGC WPL for mission interchange")
+        self.import_btn = QPushButton("Import" if embedded else "Import route")
+        self.export_btn = QPushButton("Export" if embedded else "Export route")
+        self.import_btn.setToolTip("Open a TeleRC plan (.telerc.json) or read-only QGC WPL")
+        self.export_btn.setToolTip("Save an editable TeleRC plan or QGC WPL")
         self.import_btn.clicked.connect(self._import)
         self.export_btn.clicked.connect(self._export)
+        toolbar = QHBoxLayout()
+        toolbar.setSpacing(6)
         if embedded:
-            files = QHBoxLayout()
-            files.addWidget(self.import_btn)
-            files.addWidget(self.export_btn)
-            root.addLayout(files)
+            toolbar.addWidget(self.import_btn, 1)
+            toolbar.addWidget(self.export_btn, 1)
+            toolbar.addWidget(self.help_toggle)
+        else:
+            toolbar.addWidget(QLabel("Plan · Connect · Upload · Arm · Start"), 1)
+            toolbar.addWidget(self.plan_toggle)
+            toolbar.addWidget(self.help_toggle)
+        root.addLayout(toolbar)
         link = QHBoxLayout()
         self.port = QComboBox()
         self.port.setEditable(True)
@@ -171,7 +172,7 @@ class MissionDialog(QDialog):
         self.rover = QSpinBox()
         self.rover.setRange(1, 20)
         self.rover.setValue(rover_id)
-        self.rover.setToolTip("Match the rover sketch ID and FC SYSID_THISMAV; one active rover at a time")
+        self.rover.setToolTip("Match the rover sketch ID and FC SYSID_THISMAV")
         self.rover.setFixedWidth(70)
         self.connect_btn = QPushButton("Connect")
         self.connect_btn.clicked.connect(self._connect)
@@ -191,7 +192,7 @@ class MissionDialog(QDialog):
         self.link_controls.setLayout(link)
         root.addWidget(self.link_controls)
         self.link_controls.setVisible(not embedded)
-        self.status = QLabel("Planning · offline")
+        self.status = QLabel("Offline" if embedded else "Planning · offline")
         self.status.setWordWrap(True)
         self.telemetry = QLabel("No FC telemetry")
         self.telemetry.setObjectName("Muted")
@@ -204,14 +205,14 @@ class MissionDialog(QDialog):
         if embedded:
             # Keep command/readiness status visible; optional identifiers and
             # detailed telemetry can be expanded without changing the session.
-            self.details_toggle = QPushButton("▸ Connection details")
+            self.details_toggle = QPushButton("▸ Link details")
             self.details_toggle.setObjectName('Disclosure')
             self.details_toggle.setCheckable(True)
             root.addWidget(self.details_toggle)
             self.details_toggle.toggled.connect(self.firmware_label.setVisible)
             self.details_toggle.toggled.connect(self.telemetry.setVisible)
             self.details_toggle.toggled.connect(lambda expanded:self.details_toggle.setText(
-                ('▾ ' if expanded else '▸ ')+'Connection details'))
+                ('▾ ' if expanded else '▸ ')+'Link details'))
             self.firmware_label.hide();self.telemetry.hide()
         body = QSplitter(Qt.Orientation.Horizontal)
         root.addWidget(body, 1)
@@ -261,10 +262,13 @@ class MissionDialog(QDialog):
             for on in (True, False):
                 self.mode.addItem(f"F{i + 1} " + ("ON" if on else "OFF"), (i, on))
         self.mode.setToolTip(
-            "Choose an F event, then tap its location. Waypoint mode resumes after each tap."
+            "Choose an F event, then click the map. Returns to Waypoint after each click."
         )
-        el.addWidget(self.mode)
-        self.coordinate_toggle = QPushButton("▸ Add by coordinates",self)
+        mode_form = QFormLayout()
+        mode_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+        mode_form.addRow("Map click", self.mode)
+        el.addLayout(mode_form)
+        self.coordinate_toggle = QPushButton("▸ Coordinates",self)
         self.coordinate_toggle.setObjectName('Disclosure')
         self.coordinate_toggle.setCheckable(True)
         self.coordinate_fields = QWidget()
@@ -276,7 +280,7 @@ class MissionDialog(QDialog):
             self.coordinate_fields.hide()
             self.coordinate_toggle.toggled.connect(self.coordinate_fields.setVisible)
             self.coordinate_toggle.toggled.connect(lambda expanded:self.coordinate_toggle.setText(
-                ('▾ ' if expanded else '▸ ')+'Add by coordinates'))
+                ('▾ ' if expanded else '▸ ')+'Coordinates'))
         else:
             self.coordinate_toggle.hide()
         coords = QFormLayout()
@@ -300,13 +304,18 @@ class MissionDialog(QDialog):
         row.addWidget(center)
         coordinate_layout.addLayout(row)
         el.addWidget(self.coordinate_fields)
-        self.route_heading = QLabel("Waypoints · click the map to begin")
+        self.route_heading = QLabel("Waypoints · click map to add")
         self.route_heading.setObjectName('Muted')
         el.addWidget(self.route_heading)
         self.rows = QListWidget()
         self.rows.setMinimumHeight(90)
         self.rows.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.rows.setTextElideMode(Qt.TextElideMode.ElideRight)
+        self.rows.setToolTip("Double-click a waypoint to center map; Delete removes selected")
+        self.rows.itemDoubleClicked.connect(self._focus_selected_waypoint)
+        delete_shortcut = QShortcut(QKeySequence(Qt.Key.Key_Delete), self.rows)
+        delete_shortcut.setContext(Qt.ShortcutContext.WidgetShortcut)
+        delete_shortcut.activated.connect(self._remove)
         el.addWidget(self.rows, 1)
         row = QHBoxLayout()
         for label, callback in [
@@ -326,8 +335,8 @@ class MissionDialog(QDialog):
         history = QHBoxLayout()
         self.undo_btn = QPushButton("Undo")
         self.redo_btn = QPushButton("Redo")
-        self.undo_btn.setToolTip("Undo this rover's offline draft edit (Ctrl+Z)")
-        self.redo_btn.setToolTip("Redo this rover's offline draft edit (Ctrl+Y / Ctrl+Shift+Z)")
+        self.undo_btn.setToolTip("Undo draft edit (Ctrl+Z)")
+        self.redo_btn.setToolTip("Redo draft edit (Ctrl+Y / Ctrl+Shift+Z)")
         self.undo_btn.clicked.connect(lambda: self._history_step(-1))
         self.redo_btn.clicked.connect(lambda: self._history_step(1))
         history.addWidget(self.undo_btn);history.addWidget(self.redo_btn)
@@ -337,7 +346,7 @@ class MissionDialog(QDialog):
                 shortcut = QShortcut(QKeySequence(key), self)
                 shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
                 shortcut.activated.connect(lambda d=direction: self._history_step(d))
-        self.advanced_toggle = QPushButton("▸ Output settings")
+        self.advanced_toggle = QPushButton("▸ Aux outputs (F1–F3)")
         self.advanced_toggle.setObjectName('Disclosure')
         self.advanced_toggle.setCheckable(True)
         el.addWidget(self.advanced_toggle)
@@ -347,11 +356,11 @@ class MissionDialog(QDialog):
         self.output_settings.hide()
         self.advanced_toggle.toggled.connect(self.output_settings.setVisible)
         self.advanced_toggle.toggled.connect(lambda expanded:self.advanced_toggle.setText(
-            ('▾ ' if expanded else '▸ ')+'Output settings'))
+            ('▾ ' if expanded else '▸ ')+'Aux outputs (F1–F3)'))
         self.advanced_toggle.toggled.connect(
             lambda expanded: self.editor.setMinimumHeight(0 if embedded else 550 if expanded else 410)
         )
-        output_layout.addWidget(QLabel("F1–F3 · dedicated auxiliary outputs"))
+        output_layout.addWidget(QLabel("Dedicated auxiliary outputs (exclude motors M5–M8)"))
         self.functions = []
         for i in range(3):
             # Native Windows spin-box arrows and minimum size hints are wider
@@ -405,31 +414,31 @@ class MissionDialog(QDialog):
         policy = QVBoxLayout() if embedded else QHBoxLayout()
         self.continue_loss = QCheckBox("Continue AUTO on link loss")
         self.continue_loss.setToolTip(
-            "Requires the FC continuation profile. Default is HOLD on GCS loss."
+            "Requires matching FC failsafe profile. Default is HOLD on link loss."
         )
         self.continue_loss.toggled.connect(self._invalidate)
         policy.addWidget(self.continue_loss)
         self.aux = QCheckBox("Auxiliary cutoff verified")
         self.aux.setToolTip(
-            "Enable F events only after verifying dedicated outputs, safe OFF PWM, firmware mask and independent cutoff."
+            "Required when using F1–F3 events. Verify dedicated outputs, safe OFF PWM, and independent cutoff."
         )
         self.aux.toggled.connect(self._invalidate)
         policy.addWidget(self.aux)
         root.addLayout(policy)
         warning = QLabel(
-            "HOLD does not disarm or guarantee accessory OFF. Keep RC takeover and an independent cutoff available."
+            "HOLD does not disarm or confirm aux OFF. Keep RC takeover and physical cutoff ready."
         )
         warning.setWordWrap(True)
         warning.setObjectName("Warn")
         if embedded:
-            warning.setText('HOLD leaves accessory state unconfirmed.')
+            warning.setText('HOLD stops motion; aux outputs are not confirmed OFF.')
         root.addWidget(warning)
         row = QHBoxLayout()
         self.inspect_btn = QPushButton("Load from FC")
         self.inspect_btn.clicked.connect(self._inspect_fc)
-        self.inspect_btn.setToolTip("Read the selected rover’s stored mission; PC draft stays unchanged")
+        self.inspect_btn.setToolTip("Read the rover's stored FC mission (read-only; draft unchanged)")
         root.addWidget(self.inspect_btn)
-        self.upload_btn = QPushButton("Upload & verify")
+        self.upload_btn = QPushButton("Upload")
         self.start_btn = QPushButton("Start mission")
         self.hold_btn = QPushButton("HOLD")
         self.hold_btn.setObjectName("Hold")
@@ -444,12 +453,10 @@ class MissionDialog(QDialog):
         help_layout = QVBoxLayout(self.help_panel)
         help_layout.setContentsMargins(0, 0, 0, 0)
         help_text = QLabel(
-            "Use a matching Mission v0.2.0 BASE/ROVER/NODE set. One active rover per session. "
-            "Plan offline; Connect also works without a plan for HOLD recovery. Upload while DISARMED in MANUAL/HOLD; "
-            "full readback is required. Arm using RC, then review and confirm Start. "
-            "F events use a stopped mission delay after arrival; output telemetry and physical OFF are not verified. "
-            "No auto-arm, reconnect or resume. Closing stops host heartbeats; the verified FC loss policy applies. "
-            "A missing START reply or unconfirmed HOLD means state unknown. Wait 5 seconds between rover sessions."
+            "• Plan offline; Connect works even without a plan for HOLD.\n"
+            "• Upload while disarmed in MANUAL/HOLD (full readback verified).\n"
+            "• No auto-arm, reconnect, or resume. Missing reply = unknown state.\n"
+            "• HOLD stops motion only; verify aux outputs independently."
         )
         help_text.setWordWrap(True)
         help_layout.addWidget(help_text)
@@ -463,11 +470,12 @@ class MissionDialog(QDialog):
         self.help_panel.hide()
         if embedded:
             self.start_btn.hide()
-            help_text.setText('Upload disarmed and verify the exact route. Use this rover’s Arm and Mission start buttons. '
-                'Disarm requests HOLD, confirms stationary telemetry, then sends normal disarm. '
-                'The BASE polls connected rovers fairly within a measured airtime budget. '
-                'Stale labels are last-known positions. No automatic arm, start, reconnect or replay. '
-                'FPV is provided by external monitors. HOLD does not confirm accessory OFF.')
+            help_text.setText(
+                "• Plan offline, then Connect and Upload while disarmed.\n"
+                "• Use each rover card for Arm, Mission start, Disarm, and HOLD.\n"
+                "• Stale markers show last-known GPS. No auto-arm or auto-start.\n"
+                "• HOLD stops motion only; aux outputs are not confirmed OFF."
+            )
         self.help_toggle.toggled.connect(self.help_panel.setVisible)
         self.map.location.connect(self._add)
         e = self.service.events
@@ -903,6 +911,21 @@ class MissionDialog(QDialog):
         self._render()
         self._invalidate()
 
+    def _focus_selected_waypoint(self, *_):
+        row = self.rows.currentRow()
+        if self.imported is not None or not 0 <= row < len(self.plan.points):
+            return
+        point = self.plan.points[row]
+        target = (point.latitude, point.longitude)
+        self.map._center = target
+        self.map._follow = False
+        self.map.update()
+        if self.embedded and hasattr(self, 'external_map') and self.external_map.selected_rover == self.rover.value():
+            self.external_map._center = target
+            self.external_map.follow_rover = None
+            self.external_map.auto_fit = False
+            self.external_map.update()
+
     def _render(self):
         selected = self.rows.currentRow()
         scroll = self.rows.verticalScrollBar().value()
@@ -910,12 +933,8 @@ class MissionDialog(QDialog):
         self.rows.clear()
         if self.imported is not None:
             for r in parse_text(self.imported)[1:]:
-                detail = (
-                    f"{r['x'] / 1e7:.7f}, {r['y'] / 1e7:.7f}"
-                    if r["command"] == 16
-                    else str(r["params"])
-                )
-                self.rows.addItem(f"{r['seq']} · CMD {r['command']} · {detail}")
+                label, detail = format_mission_row(r)
+                self.rows.addItem(f"{r['seq']} · {label} · {detail}")
             self.map.points = [
                 (r["x"] / 1e7, r["y"] / 1e7)
                 for r in parse_text(self.imported)[1:]
@@ -923,18 +942,19 @@ class MissionDialog(QDialog):
             ]
         else:
             for i, p in enumerate(self.plan.points):
-                label = ", ".join(
-                    f"F{f + 1} " + ("ON" if on else "OFF") for f, on in p.actions
-                )
-                self.rows.addItem(
-                    f"{i + 1} · {p.latitude:.7f}, {p.longitude:.7f} "
-                    + (f"Hold {p.hold_seconds}s " if p.kind == 'hold' else 'RTH · planned home ' if p.kind == 'rth' else '') + label
-                )
+                tags = []
+                if p.kind == 'hold':
+                    tags.append(f"Hold {p.hold_seconds}s")
+                elif p.kind == 'rth':
+                    tags.append("Return home")
+                tags.extend(f"F{f + 1} " + ("ON" if on else "OFF") for f, on in p.actions)
+                suffix = (" · " + ", ".join(tags)) if tags else ""
+                self.rows.addItem(f"{i + 1} · {p.latitude:.6f}, {p.longitude:.6f}{suffix}")
             self.map.points = [(p.latitude, p.longitude) for p in self.plan.points]
         self.rows.setCurrentRow(min(selected, self.rows.count()-1))
         self.rows.verticalScrollBar().setValue(scroll)
         self.rows.setUpdatesEnabled(True)
-        self.route_heading.setText(f"Waypoints · {self.rows.count()}" if self.rows.count() else "Waypoints · click the map to begin")
+        self.route_heading.setText(f"Waypoints ({self.rows.count()})" if self.rows.count() else "Waypoints · click map to add")
         self.map.update()
         self.sync_external_route()
 
@@ -1112,22 +1132,24 @@ class MissionDialog(QDialog):
                 f"{'UPLOAD' if action == 'upload' else 'START'} {rover} {digest[:12]}"
             )
             policy = (
-                "CONTINUE onboard AUTO on link loss"
+                "Continue AUTO on link loss"
                 if self.continue_loss.isChecked()
-                else "HOLD on GCS loss"
+                else "HOLD on link loss"
             )
             review = "\n".join(
-                f"{r['seq']}: CMD {r['command']} {r['params']} {r['x'] / 1e7:.7f}, {r['y'] / 1e7:.7f}"
+                f"{r['seq']} · {label} · {detail}"
                 for r in items[1:]
+                for label, detail in (format_mission_row(r),)
             )
             dialog = QDialog(self)
             dialog.setWindowTitle(f"Review {action.upper()} · Rover {rover}")
             layout = QVBoxLayout(dialog)
+            layout.setContentsMargins(18, 16, 18, 16)
+            layout.setSpacing(10)
             heading = QLabel(
-                f"Rover {rover}; {len(items) - 1} action rows; {policy}.\n"
-                f"{'Replaces the stored mission. Rover must be DISARMED in MANUAL or HOLD.' if action == 'upload' else 'Arm this rover in HOLD before starting. Start is sent once; missing confirmation means unknown state.'}\n"
-                "Review the exact route/actions below. HOLD does not guarantee accessory OFF.\n"
-                f"Type {phrase}"
+                f"Rover {rover} · {len(items) - 1} rows · {policy}\n"
+                f"{'Replaces stored mission (must be disarmed in MANUAL/HOLD).' if action == 'upload' else 'Rover must be armed in HOLD. Sent once; missing reply = unknown state.'}\n"
+                f"HOLD stops motion only; aux OFF is not verified. Type {phrase} to confirm:"
             )
             heading.setWordWrap(True)
             layout.addWidget(heading)
@@ -1143,16 +1165,18 @@ class MissionDialog(QDialog):
             )
             accept = buttons.button(QDialogButtonBox.StandardButton.Ok)
             accept.setText("Upload" if action == "upload" else "Start mission")
+            accept.setObjectName("Primary")
             accept.setEnabled(False)
             confirmation.textChanged.connect(
                 lambda value: accept.setEnabled(value.strip() == phrase)
             )
             hold = buttons.addButton("HOLD", QDialogButtonBox.ButtonRole.ActionRole)
+            hold.setObjectName("Hold")
             hold.clicked.connect(lambda: (self._hold(), dialog.reject()))
             buttons.accepted.connect(dialog.accept)
             buttons.rejected.connect(dialog.reject)
             layout.addWidget(buttons)
-            dialog.resize(640, 400)
+            dialog.resize(600, 390)
             if (
                 dialog.exec() != QDialog.DialogCode.Accepted
                 or confirmation.text().strip() != phrase

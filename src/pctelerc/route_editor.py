@@ -146,7 +146,7 @@ class RouteEditor:
             item.setData(name)
             item.triggered.connect(lambda: emit(name, value))
             return item
-        action("Go here" if index < 0 else "Waypoint", "go").setToolTip("Add or update an offline waypoint; no movement command is sent")
+        action("Go here" if index < 0 else "Waypoint", "go").setToolTip("Add or update an offline waypoint")
         hold = menu.addAction("Hold on arrival…")
         hold.setData("hold")
         def apply_hold():
@@ -157,7 +157,7 @@ class RouteEditor:
         hold.triggered.connect(apply_hold)
         rth = action("Return home", "rth")
         rth.setEnabled(self.planned_home is not None and "rth" not in self.route_kinds)
-        rth.setToolTip("Adds a final waypoint at the marked planning home; does not change FC RTL mode")
+        rth.setToolTip("Add a final waypoint at planned home (does not change FC RTL)")
         menu.addSeparator()
         action("Set planned home", "home")
         if index >= 0:
@@ -219,7 +219,13 @@ class RouteEditor:
             if self._route_preview is None and i < len(self.route_kinds):
                 caption = {"hold":"Hold", "rth":"RTH"}.get(self.route_kinds[i])
                 if caption:
-                    painter.drawText(p+QPointF(15, -7), caption)
+                    width = painter.fontMetrics().horizontalAdvance(caption)
+                    painter.setPen(QPen(QColor("#d7b670"), 1))
+                    painter.setBrush(QColor("#192534"))
+                    painter.drawRoundedRect(p.x()+13, p.y()-20, width+10, 18, 4, 4)
+                    painter.setPen(QColor("#f0ca83"))
+                    painter.drawText(p+QPointF(18, -7), caption)
+                    painter.setPen(QPen(QColor("#d7b670"), 2))
         if self.planned_home is not None:
             p = self.project(self.planned_home)
             painter.setBrush(QColor("#102640"))
