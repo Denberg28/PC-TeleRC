@@ -13,11 +13,11 @@ class FleetMap(RouteEditor, MissionMap):
     route_action = Signal(str, float, float, int, int)
     route_moved = Signal(int, float, float)
     route_inserted = Signal(int, float, float)
-    MAP_BACKGROUND = '#101924'
-    MAP_TEXT = '#a4b2c4'
-    MAP_CHROME = '#151e2a'
+    MAP_BACKGROUND = '#0d1626'
+    MAP_TEXT = '#cbd5e1'
+    MAP_CHROME = '#111c30'
     SHOW_SINGLE_STATUS = False
-    COLORS = ('#71cfc5','#79b9f5','#e5c06e','#bca0f5','#f59cb7','#63d3e0','#f4ae79')
+    COLORS = ('#60a5fa','#e2e8f0','#93c5fd','#cbd5e1','#f59e0b','#a5b4fc','#38bdf8')
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -142,15 +142,15 @@ class FleetMap(RouteEditor, MissionMap):
             if abs(y-(p.y()-10))>1:
                 painter.setPen(QPen(color,1));painter.drawLine(p,QPointF(x,y))
             badge=QRectF(x-4,y-14,width+6,20)
-            painter.setPen(QPen(color,1));painter.setBrush(QColor('#192534'))
+            painter.setPen(QPen(color,1));painter.setBrush(QColor('#111c30'))
             painter.drawRoundedRect(badge,4,4)
             painter.setPen(color);painter.drawText(QPointF(x,y),label)
         live = sum(self.fresh(rover) for rover in self.positions)
         stale = len(self.positions) - live
         summary = f'{live} GPS live' + (f' · {stale} stale' if stale else '') + f' · Rover {self.selected_rover}'
         pill_w = min(self.width() - 16, painter.fontMetrics().horizontalAdvance(summary) + 18)
-        painter.setPen(QPen(QColor('#2a3545'), 1))
-        painter.setBrush(QColor('#192534'))
+        painter.setPen(QPen(QColor('#364968'), 1))
+        painter.setBrush(QColor('#111c30'))
         painter.drawRoundedRect(QRectF(8, 8, pill_w, 24), 6, 6)
-        painter.setPen(QColor('#a4b2c4'))
+        painter.setPen(QColor('#e2e8f0'))
         painter.drawText(17, 24, summary)

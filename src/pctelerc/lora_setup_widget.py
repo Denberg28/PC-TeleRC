@@ -12,11 +12,18 @@ from .transport import VehicleLoRa
 from .serial_errors import describe_serial_error
 
 
+def _port_sort_key(port):
+    import re
+    device = str(getattr(port, "device", ""))
+    match = re.fullmatch(r"([A-Za-z]+)(\d+)", device)
+    return (0, match.group(1).upper(), int(match.group(2)), device) if match else (1, device.upper(), 0, device)
+
+
 def refresh_ports(combo):
     from serial.tools import list_ports
     selected = combo.currentText().strip()
     # Enumerating ports never opens them or switches an active session.
-    ports = sorted(list_ports.comports(), key=lambda port: port.device)
+    ports = sorted(list_ports.comports(), key=_port_sort_key)
     was_blocked = combo.blockSignals(True)
     try:
         combo.clear()

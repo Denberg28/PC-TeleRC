@@ -132,9 +132,9 @@ class RouteEditor:
         header_layout = QVBoxLayout(header_widget)
         header_layout.setContentsMargins(16,8,16,9);header_layout.setSpacing(5)
         title = QLabel(f'Rover {self.selected_rover} · '+(f'Waypoint {index+1}' if index >= 0 else 'Route'))
-        title.setStyleSheet('color:#e8eef6; font-size:13px; font-weight:600; background:transparent;')
+        title.setStyleSheet('color:#ffffff; font-size:13px; font-weight:600; background:transparent;')
         coordinates = QLabel(f'{lat:.6f}, {lon:.6f}')
-        coordinates.setStyleSheet('color:#a4b2c4; font-size:11px; background:transparent;')
+        coordinates.setStyleSheet('color:#9aa8bc; font-size:11px; background:transparent;')
         header_layout.addWidget(title);header_layout.addWidget(coordinates)
         header.setDefaultWidget(header_widget);menu.addAction(header);menu.addSeparator()
         rover, revision = self.selected_rover, self._route_revision
@@ -209,32 +209,32 @@ class RouteEditor:
             self.points = original
         if self._center is None:
             return
-        painter.setPen(QPen(QColor("#d7b670"), 2))
+        painter.setPen(QPen(QColor("#60a5fa"), 2))
         for i, point in enumerate(shown):
             p = self.project(point)
             if i:
                 midpoint = (self.project(shown[i-1])+p)/2
-                painter.setBrush(QColor("#d7b670"))
+                painter.setBrush(QColor("#cbd5e1"))
                 painter.drawEllipse(midpoint, 3, 3)
             if self._route_preview is None and i < len(self.route_kinds):
                 caption = {"hold":"Hold", "rth":"RTH"}.get(self.route_kinds[i])
                 if caption:
                     width = painter.fontMetrics().horizontalAdvance(caption)
-                    painter.setPen(QPen(QColor("#d7b670"), 1))
-                    painter.setBrush(QColor("#192534"))
+                    painter.setPen(QPen(QColor("#60a5fa"), 1))
+                    painter.setBrush(QColor("#111c30"))
                     painter.drawRoundedRect(p.x()+13, p.y()-20, width+10, 18, 4, 4)
-                    painter.setPen(QColor("#f0ca83"))
+                    painter.setPen(QColor("#ffffff"))
                     painter.drawText(p+QPointF(18, -7), caption)
-                    painter.setPen(QPen(QColor("#d7b670"), 2))
+                    painter.setPen(QPen(QColor("#60a5fa"), 2))
         if self.planned_home is not None:
             p = self.project(self.planned_home)
-            painter.setBrush(QColor("#102640"))
-            painter.setPen(QPen(QColor("#d8e4f1"), 2))
+            painter.setBrush(QColor("#1d4ed8"))
+            painter.setPen(QPen(QColor("#ffffff"), 2))
             painter.drawRoundedRect(p.x()-12, p.y()-30, 24, 22, 4, 4)
             painter.drawText(p+QPointF(-5, -14), "H")
             width = painter.fontMetrics().horizontalAdvance('Planned home')
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QColor('#192534'))
+            painter.setPen(QPen(QColor('#364968'), 1))
+            painter.setBrush(QColor('#111c30'))
             painter.drawRoundedRect(p.x()-width-22,p.y()-34,width+8,20,4,4)
-            painter.setPen(QColor('#e8eef6'))
+            painter.setPen(QColor('#ffffff'))
             painter.drawText(p+QPointF(-width-18, -19), "Planned home")

@@ -127,11 +127,27 @@ def load_settings(path: Path | None = None) -> AppSettings:
 
 
 def save_settings(settings: AppSettings, path: Path | None = None) -> Path:
+    import time
     target = path or settings_path()
     target.parent.mkdir(parents=True, exist_ok=True)
     tmp = target.with_suffix(".tmp")
-    tmp.write_text(json.dumps(asdict(settings.validate()), indent=2, sort_keys=True), encoding="utf-8")
-    tmp.replace(target)
+    payload = json.dumps(asdict(settings.validate()), indent=2, sort_keys=True, allow_nan=False)
+    try:
+        tmp.write_text(payload, encoding="utf-8")
+        for attempt in range(3):
+            try:
+                tmp.replace(target)
+                return target
+            except PermissionError:
+                if attempt == 2:
+                    raise
+                time.sleep(0.01)
+    except Exception:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
     return target
 
 

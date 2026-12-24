@@ -38,7 +38,7 @@ def run(report_path):
    checks['per_rover_controls']=all(set(('connect','arm','start','disarm')).issubset(card) for card in window.cards.values())
    checks['logo']=not window.windowIcon().isNull()
    assets=Path(ui.__file__).parent/'assets'
-   checks['compact_dark_theme']=window.centralWidget().grab().toImage().pixelColor(0,0).name()=='#0d131c'
+   checks['compact_dark_theme']=window.centralWidget().grab().toImage().pixelColor(0,0).name()=='#0a111f'
    checks['rover_icon_resolutions']={16,24,32,48,64,128,256}.issubset({s.width() for s in QIcon(str(assets/'telerc.ico')).availableSizes()})
    checks['theme_assets_decode']=all(not QImage(str(assets/name)).isNull() for name in ('telerc.png','telerc.ico','check.svg','chevron.svg','chevron-up.svg'))
    panel=window.panels[1];draft=panel._draft_text();digest=panel.digest

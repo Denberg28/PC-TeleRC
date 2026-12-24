@@ -47,7 +47,7 @@ class VehicleUDP(mavutil.mavudp):
         try:
             data, address = self.port.recvfrom(mavutil.UDP_MAX_PACKET_LEN)
         except OSError as exc:
-            if exc.errno in (errno.EAGAIN, errno.EWOULDBLOCK, errno.ECONNREFUSED):
+            if exc.errno in (errno.EAGAIN, errno.EWOULDBLOCK, errno.ECONNREFUSED) or getattr(exc, "winerror", None) in (10035, 10054):
                 return b""
             raise
         # Filter before parsing: unrelated peers cannot refresh the heartbeat or
@@ -177,8 +177,12 @@ class VehicleSerial(mavutil.mavfile):
         try:
             if self.port.is_open:
                 self.port.reset_output_buffer()
-        finally:
+        except Exception:
+            pass
+        try:
             self.port.close()
+        except Exception:
+            pass
 
 
 class VehicleLoRa(VehicleSerial):

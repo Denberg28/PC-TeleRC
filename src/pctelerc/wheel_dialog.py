@@ -83,7 +83,10 @@ class WheelDialog(QDialog):
         self.lora_port, self.elrs_port = QComboBox(), QComboBox()
         for port, saved in ((self.lora_port, self.settings.lora_port), (self.elrs_port, self.settings.elrs_port)):
             port.setEditable(True)
-            refresh_ports(port)
+            try:
+                refresh_ports(port)
+            except OSError:
+                pass
             port.setCurrentText(saved)
         self._lora_row = self._port_row(self.lora_port)
         self._elrs_row = self._port_row(self.elrs_port)
@@ -214,8 +217,11 @@ class WheelDialog(QDialog):
         self.message.setVisible(bool(text))
 
     def _refresh_ports(self):
-        for port in (self.lora_port, self.elrs_port):
-            refresh_ports(port)
+        try:
+            for port in (self.lora_port, self.elrs_port):
+                refresh_ports(port)
+        except OSError:
+            self._set_message("Could not list USB ports. Enter the COM port manually.")
 
     def _show_link_fields(self):
         mode = self.link.currentData()

@@ -21,6 +21,14 @@ def main() -> int:
             Path(sys.argv[2]).write_text(json.dumps(dict(version=__version__,passed=False,
                 checks={},error=traceback.format_exc()),indent=2))
             return 1
+    from pathlib import Path
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Denberg28.PCTeleRC")
+        except Exception:
+            pass
+    from PySide6.QtGui import QIcon
     from PySide6.QtWidgets import QApplication, QMessageBox
     from .single_instance import SingleInstanceGuard
     from .fleet_window import FleetWindow, STYLE
@@ -28,6 +36,7 @@ def main() -> int:
     app = QApplication(sys.argv)
     app.setApplicationName("PC TeleRC")
     app.setOrganizationName("Denberg28")
+    app.setWindowIcon(QIcon(str(Path(__file__).parent / "assets/telerc.ico")))
     app.setStyleSheet(STYLE)
 
     guard = SingleInstanceGuard()

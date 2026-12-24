@@ -35,7 +35,10 @@ class MissionUSB:
             self.port.reset_input_buffer()
             self.port.reset_output_buffer()
         except Exception:
-            self.port.close()
+            try:
+                self.port.close()
+            except Exception:
+                pass
             raise
 
     def write(self, data):
@@ -110,6 +113,10 @@ class MissionUSB:
     def close(self):
         try:
             self.port.reset_output_buffer()
-        finally:
+        except Exception:
+            pass
+        try:
             self.port.close()
+        except Exception:
+            pass
         self.messages.clear()

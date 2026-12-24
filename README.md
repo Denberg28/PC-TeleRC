@@ -4,24 +4,25 @@ Mission-planning base build: **v1.2.0rc6**, designated 25 October 2026.
 Start future mission work from `baseline/mission-planning-v1.2.0rc6`.
 See the [baseline setup and version lock](docs/MISSION-PLANNING-BASELINE.md).
 
-Current release candidate: **1.2.0rc11**, with unchanged fleet BASE/ROVER **0.5.0rc1**
-and PWM converter **1.0.5**. Streamlined dark fleet station with simplified
-operator copy, readable mission reviews/snapshots, map HUD polish, and an
-upgraded **Manual wheel** workspace with inline COM refresh, live PWM, readiness
-feedback, and collapsible wheel tuning.
+Current stable software release: **v1.2.0**, with unchanged fleet BASE/ROVER
+**0.5.0rc1** and PWM converter **1.0.5**. Dark blue, slate grey, and white UI
+with redesigned rover/radio icon and in-app brand lockup, streamlined fleet
+mission planning, upgraded **Manual wheel** workspace (Wi-Fi, Manual LoRa, ELRS
+USB MAVLink + CH6 takeover), and hardened Windows USB/UDP connection handling.
 
-[Download v1.2.0rc11](https://github.com/Denberg28/PC-TeleRC/releases/tag/v1.2.0rc11) ·
-[Release notes](docs/releases/v1.2.0rc11.md) · [Manual wheel setup](docs/MANUAL-WHEEL.md) ·
+[Download v1.2.0](https://github.com/Denberg28/PC-TeleRC/releases/tag/v1.2.0) ·
+[Release notes](docs/releases/v1.2.0.md) · [Manual wheel setup](docs/MANUAL-WHEEL.md) ·
 [Fleet setup and limits](docs/FLEET-STATION.md)
 
 The shipped Windows app supports per-rover planning, Connect, verified Upload,
 normal Arm, one-shot Mission start, Disarm, HOLD, modeless read-only Load from FC,
-and single-rover **Manual wheel** driving over TeleRC Wi-Fi, manual LoRa, or
-compatible ELRS USB MAVLink (with optional physical CH6 takeover interlock).
-Route import/export, Undo/Redo, planned home/arrival holds, raster MBTiles,
-draft recovery, and fresh/stale GPS labels are retained. Earlier rc10, rc9, rc8,
-rc7, and rc6 downloads remain available for rollback. Physical RF, stopping, RC
-takeover, and auxiliary OFF qualification remain pending; this is a prerelease.
+and single-rover **Manual wheel** driving with inline COM refresh, live PWM,
+readiness feedback, and collapsible wheel tuning. Route import/export, Undo/Redo,
+planned home/arrival holds, raster MBTiles, unreadable-draft recovery, and
+fresh/stale GPS labels are retained. Prior releases (`v1.0.1`, `v1.2.0rc1`–`rc11`)
+remain available for rollback. Stable designates the Windows desktop software
+channel; physical RF, stopping, RC takeover, and auxiliary OFF qualification
+remain pending restrained bench testing.
 
 See [wheel and handset setup](docs/MANUAL-WHEEL.md) for ArduRover switch mapping,
 link compatibility, and restrained bench checks.

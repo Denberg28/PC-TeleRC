@@ -17,15 +17,26 @@ from release_safety import check_directory
 ROOT = Path(__file__).resolve().parents[1]
 TAG = 'v'+VERSION
 OUT = ROOT/'fleet-release'
-WHEEL_RELEASE = VERSION in ('1.2.0rc10', '1.2.0rc11')
-REFERENCE_ASSETS = {
-    'MANUAL-WHEEL.md': 'docs/MANUAL-WHEEL.md',
-    'ELRS.md': 'docs/ELRS.md',
-} if WHEEL_RELEASE else {
-    'FEATURE-REVIEW.md': 'docs/FEATURE-REVIEW-rc9.md',
-    'DARK-UI.png': 'docs/ui/dark-ui-rc8.png',
-    'APP-ICON.png': 'src/pctelerc/assets/telerc.png',
-}
+STABLE_RELEASE = not any(tag in VERSION for tag in ('a', 'b', 'rc'))
+WHEEL_RELEASE = STABLE_RELEASE or VERSION in ('1.2.0rc10', '1.2.0rc11')
+REFERENCE_ASSETS = (
+    {
+        'MANUAL-WHEEL.md': 'docs/MANUAL-WHEEL.md',
+        'ELRS.md': 'docs/ELRS.md',
+        'APP-ICON.png': 'src/pctelerc/assets/telerc.png',
+    }
+    if STABLE_RELEASE
+    else {
+        'MANUAL-WHEEL.md': 'docs/MANUAL-WHEEL.md',
+        'ELRS.md': 'docs/ELRS.md',
+    }
+    if WHEEL_RELEASE
+    else {
+        'FEATURE-REVIEW.md': 'docs/FEATURE-REVIEW-rc9.md',
+        'DARK-UI.png': 'docs/ui/dark-ui-rc8.png',
+        'APP-ICON.png': 'src/pctelerc/assets/telerc.png',
+    }
+)
 REQUIRED = {f'PC-TeleRC-portable-v{VERSION}.zip', f'PC-TeleRC-Setup-v{VERSION}.exe',
     f'PC-TeleRC-Mission-v{VERSION}-source.zip', NAME, 'README.md',
     'FIRMWARE-COMPATIBILITY.md', 'RELEASE_STATUS.json', 'test-evidence.zip',
@@ -87,7 +98,7 @@ def stage(commit):
         for name in ('frozen-ui-check.json','windows-tests.xml','frozen-stdout.txt','frozen-stderr.txt'):
             z.write(ROOT/'incoming'/name, name)
     (OUT/'RELEASE_STATUS.json').write_text(json.dumps(dict(version=VERSION,source_commit=commit,
-        channel='candidate',hardware_validation='NOT_TESTED',windows_build_gates='PASS',
+        channel='stable' if STABLE_RELEASE else 'candidate',hardware_validation='NOT_TESTED',windows_build_gates='PASS',
         firmware_source_commit=FIRMWARE_COMMIT,firmware_sha256=firmware_sha,
         firmware_target_builds=11,private_keys_included=False,integrated_fpv=False,
         mission_rover_ids='1..20; measured radio capacity admission',normal_pc_arm=True),indent=2)+'\n')
@@ -110,12 +121,17 @@ def main():
     releases = json.loads(gh('api',f'repos/{repo}/releases?per_page=100'))
     if any(r['tag_name']==TAG for r in releases):
         raise ValueError('Refusing to replace an existing release')
-    title = ('Streamlined UI and manual wheel workspace' if VERSION == '1.2.0rc11'
+    title = ('Dark blue fleet station and manual wheel' if STABLE_RELEASE
+             else 'Streamlined UI and manual wheel workspace' if VERSION == '1.2.0rc11'
              else 'Manual wheel and ELRS takeover' if WHEEL_RELEASE
              else 'Route recovery and BASE reliability')
-    gh('release','create',TAG,'--repo',repo,'--target',commit,'--draft','--prerelease','--latest=false',
-       '--title',f'PC TeleRC v{VERSION} — {title}','--notes-file',str(OUT/'README.md'),
-       *[str(p) for p in sorted(OUT.iterdir())])
+    create_args = ['release', 'create', TAG, '--repo', repo, '--target', commit, '--draft',
+                   '--title', f'PC TeleRC v{VERSION} — {title}', '--notes-file', str(OUT/'README.md')]
+    if not STABLE_RELEASE:
+        create_args.extend(['--prerelease', '--latest=false'])
+    else:
+        create_args.append('--latest=false')
+    gh(*create_args, *[str(p) for p in sorted(OUT.iterdir())])
     release = next(r for r in json.loads(gh('api',f'repos/{repo}/releases?per_page=100')) if r['tag_name']==TAG)
     expected = {p.name:sha(p) for p in OUT.iterdir()}
     if not release['draft'] or release['target_commitish'] != commit or {a['name'] for a in release['assets']} != set(expected) or len(release['assets']) != len(expected):
@@ -130,12 +146,15 @@ def main():
             if sha(path) != expected[asset['name']]:
                 raise ValueError('Downloaded asset hash mismatch')
         validate(tmp, commit)
-    gh('api','--method','PATCH',f'repos/{repo}/releases/{release["id"]}',
-       '-F','draft=false','-F','prerelease=true','-f','make_latest=false')
+    patch_args = ['api', '--method', 'PATCH', f'repos/{repo}/releases/{release["id"]}',
+                  '-F', 'draft=false',
+                  '-F', f'prerelease={"false" if STABLE_RELEASE else "true"}',
+                  '-f', f'make_latest={"true" if STABLE_RELEASE else "false"}']
+    gh(*patch_args)
     published = json.loads(gh('api',f'repos/{repo}/releases/{release["id"]}'))
-    if published['draft'] or not published['prerelease'] or published['target_commitish'] != commit:
+    if published['draft'] or published['prerelease'] == STABLE_RELEASE or published['target_commitish'] != commit:
         raise ValueError('Published release identity mismatch')
-    print('Published verified Windows candidate:',published['html_url'])
+    print('Published verified Windows release:', published['html_url'])
 
 if __name__ == '__main__':
     main()

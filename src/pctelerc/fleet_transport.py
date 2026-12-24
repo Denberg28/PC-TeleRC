@@ -6,6 +6,7 @@ from pymavlink.dialects.v20 import common
 from .mission_protocol.usb_gateway import Decoder, encode
 from .mission_transport import MissionUSB
 from .firmware_profiles import FirmwareProfile
+from .serial_errors import describe_serial_error
 
 
 def fleet_capabilities(data):
@@ -66,9 +67,18 @@ class FleetHub:
                 time.sleep(.005)
             if self.capabilities is None:
                 raise RuntimeError('No fleet BASE reply; select its native USB COM port')
-        except Exception:
-            self.port.close()
+        except (RuntimeError, ValueError):
+            try:
+                self.port.close()
+            except Exception:
+                pass
             raise
+        except Exception as exc:
+            try:
+                self.port.close()
+            except Exception:
+                pass
+            raise OSError(describe_serial_error(exc, str(port), 'open')) from None
         self.thread = threading.Thread(target=self._read,daemon=True,name='TeleRC-fleet-USB')
         self.thread.start()
 
@@ -134,9 +144,14 @@ class FleetHub:
         if hasattr(self,'thread'):
             self.thread.join(timeout=1)
         try:
-            self.port.reset_output_buffer()
-        finally:
+            if getattr(self.port, 'is_open', True):
+                self.port.reset_output_buffer()
+        except Exception:
+            pass
+        try:
             self.port.close()
+        except Exception:
+            pass
 
 
 class FleetPort:
@@ -196,7 +211,10 @@ class FleetPort:
             self.hub.channels.pop(self.rover,None)
             self.buffer.clear()
         if not self.hub.stopped.is_set():
-            self.hub._write(encode(self.rover,4,b'CLOSE'))
+            try:
+                self.hub._write(encode(self.rover,4,b'CLOSE'))
+            except OSError:
+                pass
 
 
 class FleetMissionUSB(MissionUSB):

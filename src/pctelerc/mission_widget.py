@@ -92,12 +92,12 @@ class MissionMap(RoverMap):
                 self.width() / 2 + (x - cx + size / 2) % size - size / 2,
                 self.height() / 2 + y - cy,
             )
-            painter.setPen(QPen(QColor("#d7b670"), 2))
+            painter.setPen(QPen(QColor("#60a5fa"), 2))
             if previous is not None:
                 painter.drawLine(previous, p)
-            painter.setBrush(QColor("#102640"))
+            painter.setBrush(QColor("#111c30"))
             painter.drawEllipse(p, 12, 12)
-            painter.setPen(QColor("white"))
+            painter.setPen(QColor("#ffffff"))
             painter.drawText(int(p.x() - 8), int(p.y() + 5), str(i + 1))
             previous = p
 

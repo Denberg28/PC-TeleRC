@@ -26,11 +26,12 @@ class FleetWindow(QMainWindow):
         super().__init__()
         self.setStyleSheet(STYLE)
         self.hub_factory, self.hub = hub_factory,None
+        self._hub_fault_reported = False
         self.draft_root = Path(draft_root) if draft_root else data_dir()/'fleet-plans'
         self.panels,self.cards = {},{}
         self.selected = 1
         self.settings = load_settings()
-        self.setWindowTitle(f'PC TeleRC {__version__} · Fleet missions')
+        self.setWindowTitle(f'PC TeleRC {__version__}')
         self.setWindowIcon(QIcon(str(Path(__file__).parent/'assets/telerc.ico')))
         self.resize(1500,860);self.setMinimumSize(1080,660)
         root = QWidget();root.setObjectName("FleetRoot");self.setCentralWidget(root)
@@ -38,21 +39,24 @@ class FleetWindow(QMainWindow):
         header = QFrame();header.setObjectName('Panel')
         top = QHBoxLayout(header);top.setContentsMargins(14,10,14,10);top.setSpacing(10)
         logo = QLabel();logo.setPixmap(QPixmap(str(Path(__file__).parent/'assets/telerc.png')).scaled(
-            32,32,Qt.AspectRatioMode.KeepAspectRatio,Qt.TransformationMode.SmoothTransformation))
+            34,34,Qt.AspectRatioMode.KeepAspectRatio,Qt.TransformationMode.SmoothTransformation))
+        self.brand_logo = logo
         top.addWidget(logo)
         brand = QLabel('PC TeleRC');brand.setObjectName('Brand')
         top.addWidget(brand)
-        subtitle=QLabel('Fleet missions');subtitle.setObjectName('Muted');top.addWidget(subtitle)
+        badge = QLabel(f'v{__version__}');badge.setObjectName('VersionBadge')
+        top.addWidget(badge)
+        subtitle=QLabel('Fleet & Wheel');subtitle.setObjectName('Muted');top.addWidget(subtitle)
         self.wheel_button = QPushButton('Manual wheel')
         self.wheel_button.clicked.connect(self.open_wheel)
         top.addStretch()
         top.addWidget(self.wheel_button)
         top.addWidget(QLabel('BASE USB'))
         self.port = QComboBox();self.port.setEditable(True);self.port.setMinimumWidth(150);self.port.setMaximumWidth(220);self.port.setAccessibleName('Fleet BASE USB port')
-        refresh_ports(self.port)
+        self._refresh_ports(silent=True)
         self.port.setCurrentText(self.settings.lora_port)
         self.refresh = QPushButton('↻');self.refresh.setFixedWidth(34);self.refresh.setToolTip('Refresh native USB ports');self.refresh.setAccessibleName('Refresh USB ports')
-        self.refresh.clicked.connect(lambda:refresh_ports(self.port))
+        self.refresh.clicked.connect(self._refresh_ports)
         self.base_button = QPushButton('Open BASE');self.base_button.setObjectName('Primary');self.base_button.clicked.connect(self.toggle_base)
         top.addWidget(self.port);top.addWidget(self.refresh);top.addWidget(self.base_button)
         self.add_button = QPushButton('Add rover')
@@ -259,12 +263,20 @@ class FleetWindow(QMainWindow):
         dialog.exec()
         dialog.deleteLater()
 
+    def _refresh_ports(self, silent=False):
+        try:
+            refresh_ports(self.port)
+        except OSError:
+            if not silent and hasattr(self, 'status'):
+                self.status.setText('Could not list USB ports · enter COM port manually')
+
     def toggle_base(self):
         if self.hub is not None:
             self.close_base();return
         try:
             if not self.port.currentText().strip():raise ValueError('Select the BASE USB COM port')
             self.hub=self.hub_factory(self.port.currentText().strip())
+            self._hub_fault_reported=False
             for panel in self.panels.values():panel.service.operation_gate=self.hub.operation
             self.base_button.setText('Close BASE');self.port.setEnabled(False);self.refresh.setEnabled(False)
             self.status.setText('BASE open · connect rovers individually')
@@ -277,7 +289,8 @@ class FleetWindow(QMainWindow):
     def close_base(self):
         if self.hub is not None:self.hub.close()
         for panel in self.panels.values():panel._disconnect()
-        self.hub=None;self.base_button.setText('Open BASE');self.port.setEnabled(True);self.refresh.setEnabled(True)
+        self.hub=None;self._hub_fault_reported=False
+        self.base_button.setText('Open BASE');self.port.setEnabled(True);self.refresh.setEnabled(True)
         self.status.setText('BASE closed · FC failsafe policies apply')
 
     def connect_rover(self,rover):
@@ -350,6 +363,10 @@ class FleetWindow(QMainWindow):
 
     def tick(self):
         now=time.monotonic()
+        if self.hub is not None and (self.hub.stopped.is_set() or self.hub.error) and not self._hub_fault_reported:
+            self._hub_fault_reported=True
+            detail=self.hub.error or 'BASE USB disconnected'
+            self.status.setText(f'{detail} · close BASE and reconnect manually')
         operation_busy=self.hub is not None and self.hub.operation.locked()
         pending=any(p.service.running and not p.service._confirmed for p in self.panels.values())
         for rover,panel in self.panels.items():

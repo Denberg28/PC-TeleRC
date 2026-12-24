@@ -6,7 +6,7 @@ from PySide6.QtWidgets import QDialog, QDialogButtonBox, QLabel, QSpinBox, QVBox
 from .theme import STYLE
 
 POPUP_STYLE = STYLE + '''
-QLabel#PopupTitle { color:#e8eef6; font-size:16px; font-weight:600; }
+QLabel#PopupTitle { color:#ffffff; font-size:16px; font-weight:600; }
 QSpinBox { font-size:14px; min-height:24px; }
 '''
 
